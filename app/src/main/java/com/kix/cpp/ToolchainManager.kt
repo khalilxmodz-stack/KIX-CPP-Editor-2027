@@ -3,6 +3,8 @@ package com.kix.cpp
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.tukaani.xz.XZInputStream
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -10,16 +12,36 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 class ToolchainManager(private val context: Context) {
-    // Termux-compatible prefix: the archive uses usr/bin, usr/lib and usr/include.
+    // Legacy KIX prefix remains supported for previously imported ZIP bundles.
     val toolchainDirectory = File(context.filesDir, "usr")
-    val prefixDirectory = toolchainDirectory
-    val binDirectory = File(prefixDirectory, "bin").apply { mkdirs() }
-    val libraryDirectory = File(prefixDirectory, "lib").apply { mkdirs() }
-    val includeDirectory = File(prefixDirectory, "include").apply { mkdirs() }
-    val sysrootDirectory = prefixDirectory
+    private val importedNdkDirectory = File(context.filesDir, "ndk-arm32")
+    private val ndkToolchainDirectory: File
+        get() = File(importedNdkDirectory, "toolchains/llvm/prebuilt/linux-arm")
+    private fun hasImportedNdkLayout(): Boolean =
+        File(ndkToolchainDirectory, "bin/clang").isFile &&
+            File(ndkToolchainDirectory, "bin/clang++").isFile &&
+            File(ndkToolchainDirectory, "sysroot/usr/include/stdlib.h").isFile
+
+    val prefixDirectory: File
+        get() = if (hasImportedNdkLayout()) ndkToolchainDirectory else toolchainDirectory
+    val binDirectory: File
+        get() = File(prefixDirectory, "bin")
+    val libraryDirectory: File
+        get() = if (hasImportedNdkLayout()) File(ndkToolchainDirectory, "sysroot/usr/lib")
+            else File(toolchainDirectory, "lib")
+    val includeDirectory: File
+        get() = if (hasImportedNdkLayout()) File(ndkToolchainDirectory, "sysroot/usr/include")
+            else File(toolchainDirectory, "include")
+    val sysrootDirectory: File
+        get() = if (hasImportedNdkLayout()) File(ndkToolchainDirectory, "sysroot")
+            else toolchainDirectory
     val projectDirectory = File(context.filesDir, "projects").apply { mkdirs() }
     val buildDirectory = File(context.filesDir, "build").apply { mkdirs() }
     val raylibDirectory = File(context.filesDir, "raylib-sdk")
@@ -28,10 +50,10 @@ class ToolchainManager(private val context: Context) {
     private val maxBundleBytes = 1800L * 1024L * 1024L
 
     init {
-        prefixDirectory.mkdirs()
-        binDirectory.mkdirs()
-        libraryDirectory.mkdirs()
-        includeDirectory.mkdirs()
+        toolchainDirectory.mkdirs()
+        File(toolchainDirectory, "bin").mkdirs()
+        File(toolchainDirectory, "lib").mkdirs()
+        File(toolchainDirectory, "include").mkdirs()
     }
 
     fun compiler(): File? = executable("clang++")
@@ -43,7 +65,11 @@ class ToolchainManager(private val context: Context) {
 
     fun executable(name: String): File? {
         if (name !in allowedTools) return null
-        val candidates = listOf(File(binDirectory, name), File(legacyToolchainDirectory, "bin/" + name))
+        val candidates = listOf(
+            File(binDirectory, name),
+            File(toolchainDirectory, "bin/" + name),
+            File(legacyToolchainDirectory, "bin/" + name)
+        )
         return candidates.firstOrNull { it.isFile && it.canExecute() && it.length() > 0L }
     }
 
@@ -68,15 +94,23 @@ class ToolchainManager(private val context: Context) {
         return destination
     }
 
-    // Imports a complete Termux-style runtime tree, not isolated ELF binaries.
-    fun isToolchainReady(): Boolean =
-        compiler() != null &&
+    // clangd is optional: the editor keeps local completion when an NDK package does not ship it.
+    fun isToolchainReady(): Boolean {
+        if (hasImportedNdkLayout()) {
+            return compiler() != null &&
+                cCompiler() != null &&
+                File(includeDirectory, "c++/v1").isDirectory &&
+                File(includeDirectory, "android").isDirectory &&
+                File(includeDirectory, "stdlib.h").isFile &&
+                File(sysrootDirectory, "usr/lib/arm-linux-androideabi").isDirectory
+        }
+        return compiler() != null &&
             cCompiler() != null &&
-            clangd() != null &&
             File(includeDirectory, "c++/v1").isDirectory &&
             File(includeDirectory, "android").isDirectory &&
             File(includeDirectory, "stdlib.h").isFile &&
             File(libraryDirectory, "libc++_shared.so").isFile
+    }
 
     fun hasRaylibSdk(): Boolean =
         File(raylibDirectory, "include/raylib.h").isFile &&
@@ -184,6 +218,228 @@ class ToolchainManager(private val context: Context) {
         } catch (error: Exception) {
             deleteRecursively(staging)
             throw error
+        }
+    }
+
+    /**
+     * Imports the custom Android NDK r30 package built for a 32-bit ARM/Bionic host.
+     * The archive is stored only temporarily; the extracted NDK is kept inside app-private storage.
+     */
+    fun importAndroidNdkArchive(uri: Uri): File {
+        require(!android.os.Process.is64Bit()) {
+            "This archive contains ARM32 host tools. Install the 32-bit KIX Editor build to use it."
+        }
+        val source = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Android could not open the selected .tar.xz file.")
+        return source.use { installAndroidNdkTarXz(it) }
+    }
+
+    private fun installAndroidNdkTarXz(source: InputStream): File {
+        val extraction = File(context.filesDir, "kix-ndk-r30.extracting")
+        val candidate = File(context.filesDir, "ndk-arm32.installing")
+        deleteRecursively(extraction)
+        deleteRecursively(candidate)
+        extraction.mkdirs()
+        try {
+            extractTarXzSafely(source, extraction)
+            val ndkRoot = locateArm32NdkRoot(extraction)
+                ?: throw IllegalStateException(
+                    "This archive does not contain toolchains/llvm/prebuilt/linux-arm. " +
+                        "Choose custom-android-ndk-r30-armv7a-linux-androideabi.tar.xz."
+                )
+            val prebuilt = File(ndkRoot, "toolchains/llvm/prebuilt/linux-arm")
+            val clang = File(prebuilt, "bin/clang")
+            val clangxx = File(prebuilt, "bin/clang++")
+            val sysroot = File(prebuilt, "sysroot")
+            require(clang.isFile && clangxx.isFile) {
+                "The ARM32 NDK is missing clang or clang++."
+            }
+            verifyElfArchitecture(clang, 40)
+            verifyElfArchitecture(clangxx, 40)
+            require(File(sysroot, "usr/include/stdlib.h").isFile &&
+                File(sysroot, "usr/include/c++/v1").isDirectory &&
+                File(sysroot, "usr/include/android").isDirectory &&
+                File(sysroot, "usr/lib/arm-linux-androideabi").isDirectory) {
+                "The archive is missing the ARM32 Android sysroot or libc++ headers."
+            }
+
+            if (!ndkRoot.renameTo(candidate)) {
+                throw IllegalStateException("Could not prepare the extracted NDK for installation.")
+            }
+            deleteRecursively(extraction)
+
+            // Run the compiler before replacing the currently installed toolchain.
+            testCompiler(File(candidate, "toolchains/llvm/prebuilt/linux-arm/bin/clang"))
+            testCompiler(File(candidate, "toolchains/llvm/prebuilt/linux-arm/bin/clang++"))
+
+            val backup = File(context.filesDir, "ndk-arm32.previous")
+            deleteRecursively(backup)
+            if (importedNdkDirectory.exists() && !importedNdkDirectory.renameTo(backup)) {
+                throw IllegalStateException("Could not back up the currently installed ARM32 NDK.")
+            }
+            if (!candidate.renameTo(importedNdkDirectory)) {
+                if (backup.exists()) backup.renameTo(importedNdkDirectory)
+                throw IllegalStateException("Could not activate the imported ARM32 NDK.")
+            }
+            if (!hasImportedNdkLayout() || !isToolchainReady()) {
+                deleteRecursively(importedNdkDirectory)
+                if (backup.exists()) backup.renameTo(importedNdkDirectory)
+                throw IllegalStateException("The imported NDK failed its final validation.")
+            }
+            deleteRecursively(backup)
+            return ndkToolchainDirectory
+        } catch (error: Exception) {
+            deleteRecursively(extraction)
+            deleteRecursively(candidate)
+            throw error
+        }
+    }
+
+    private fun locateArm32NdkRoot(extraction: File): File? {
+        val direct = File(extraction, "toolchains/llvm/prebuilt/linux-arm/bin/clang")
+        if (direct.isFile) return extraction
+        return extraction.listFiles()
+            ?.firstOrNull { child ->
+                child.isDirectory &&
+                    File(child, "toolchains/llvm/prebuilt/linux-arm/bin/clang").isFile
+            }
+    }
+
+    private fun extractTarXzSafely(source: InputStream, destination: File) {
+        var extractedBytes = 0L
+        var entryCount = 0
+        val rootPath = destination.toPath().toAbsolutePath().normalize()
+        // The Apex archive uses a 256 MiB XZ dictionary. Allow headroom while bounding decoder memory.
+        XZInputStream(BufferedInputStream(source), 512 * 1024).use { xz ->
+            TarArchiveInputStream(xz).use { tar ->
+                while (true) {
+                    val entry = tar.nextTarEntry ?: break
+                    entryCount++
+                    require(entryCount <= 150000) { "The NDK archive contains too many entries." }
+                    val output = safeTarEntry(rootPath, entry.name)
+                    if (output == null) {
+                        if (!entry.isDirectory && entry.size > 0L) skipTarEntry(tar, entry.size)
+                        continue
+                    }
+                    ensureNoSymlinkParents(rootPath, output.toPath())
+                    when {
+                        entry.isDirectory -> {
+                            output.mkdirs()
+                        }
+                        entry.isSymbolicLink -> {
+                            val link = Paths.get(entry.linkName.replace('\\', '/'))
+                            require(!link.isAbsolute) { "The archive contains an absolute symbolic link." }
+                            val resolved = output.toPath().parent.resolve(link).normalize()
+                            require(resolved.startsWith(rootPath)) {
+                                "The archive contains a symbolic link outside its extraction directory."
+                            }
+                            output.parentFile?.mkdirs()
+                            require(!output.exists() && !Files.isSymbolicLink(output.toPath())) {
+                                "Duplicate archive entry: \${entry.name}"
+                            }
+                            Files.createSymbolicLink(output.toPath(), link)
+                        }
+                        entry.isLink -> {
+                            val linkTarget = safeTarEntry(rootPath, entry.linkName)
+                                ?: throw IllegalStateException("Invalid hard-link target in the NDK archive.")
+                            require(linkTarget.isFile) { "A hard-link target is missing: \${entry.linkName}" }
+                            output.parentFile?.mkdirs()
+                            require(!output.exists()) { "Duplicate archive entry: \${entry.name}" }
+                            try {
+                                Files.createLink(output.toPath(), linkTarget.toPath())
+                            } catch (_: Exception) {
+                                linkTarget.copyTo(output, overwrite = false)
+                            }
+                        }
+                        entry.isFile -> {
+                            output.parentFile?.mkdirs()
+                            require(!output.exists()) { "Duplicate archive entry: \${entry.name}" }
+                            FileOutputStream(output).use { target ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    val count = tar.read(buffer)
+                                    if (count < 0) break
+                                    if (count == 0) continue
+                                    extractedBytes += count
+                                    require(extractedBytes <= maxBundleBytes) {
+                                        "The extracted NDK exceeds the 1.8 GB safety limit."
+                                    }
+                                    target.write(buffer, 0, count)
+                                }
+                            }
+                            if ((entry.mode and 0x49) != 0) output.setExecutable(true, false)
+                        }
+                        else -> {
+                            if (entry.size > 0L) skipTarEntry(tar, entry.size)
+                        }
+                    }
+                }
+            }
+        }
+        require(entryCount > 0 && extractedBytes > 0L) { "The selected archive is empty or is not a TAR.XZ package." }
+    }
+
+    private fun safeTarEntry(root: Path, rawName: String): File? {
+        val clean = rawName.replace('\\', '/')
+        val relative = Paths.get(clean).normalize()
+        if (relative.toString().isBlank() || relative.toString() == ".") return null
+        require(!relative.isAbsolute &&
+            relative.toString() != ".." &&
+            !relative.toString().startsWith("../")) {
+            "Unsafe path in NDK archive: $rawName"
+        }
+        val result = root.resolve(relative).normalize()
+        require(result.startsWith(root) && result != root) {
+            "Archive entry escapes the selected installation directory."
+        }
+        return result.toFile()
+    }
+
+    private fun ensureNoSymlinkParents(root: Path, target: Path) {
+        val parent = target.parent ?: return
+        val relative = root.relativize(parent.normalize())
+        var current = root
+        for (part in relative) {
+            current = current.resolve(part)
+            require(!Files.isSymbolicLink(current)) {
+                "The archive tries to write through a symbolic link."
+            }
+        }
+    }
+
+    private fun skipTarEntry(tar: TarArchiveInputStream, size: Long) {
+        var remaining = size
+        val buffer = ByteArray(16 * 1024)
+        while (remaining > 0L) {
+            val count = tar.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (count < 0) break
+            if (count > 0) remaining -= count
+        }
+    }
+
+    private fun testCompiler(compiler: File) {
+        require(compiler.isFile && compiler.canExecute()) {
+            "The extracted ARM32 compiler is missing or not executable: \${compiler.name}"
+        }
+        val process = ProcessBuilder(compiler.absolutePath, "--version")
+            .directory(compiler.parentFile)
+            .redirectErrorStream(true)
+            .apply {
+                val existing = environment()["LD_LIBRARY_PATH"] ?: ""
+                environment()["LD_LIBRARY_PATH"] =
+                    File(compiler.parentFile!!.parentFile, "lib").absolutePath +
+                        if (existing.isBlank()) "" else ":$existing"
+            }
+            .start()
+        val finished = process.waitFor(45, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            throw IllegalStateException("\${compiler.name} did not start within 45 seconds.")
+        }
+        val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+        require(process.exitValue() == 0) {
+            "\${compiler.name} could not run on this Android device: " +
+                output.take(900)
         }
     }
 
@@ -403,7 +659,10 @@ class ToolchainManager(private val context: Context) {
         }
     }
 
-    private fun verifyElfArchitecture(file: File) {
+    private fun verifyElfArchitecture(
+        file: File,
+        expectedMachine: Int = if (android.os.Process.is64Bit()) 183 else 40
+    ) {
         if (!file.isFile || file.length() < 20L) {
             throw IllegalStateException("Required executable is missing or too small: " + file.name)
         }
@@ -422,7 +681,7 @@ class ToolchainManager(private val context: Context) {
             throw IllegalStateException(file.name + " is not an ELF executable")
         }
         val machine = (header[18].toInt() and 0xff) or ((header[19].toInt() and 0xff) shl 8)
-        val expected = if (android.os.Process.is64Bit()) 183 else 40
+        val expected = expectedMachine
         if (machine != expected) {
             val expectedName = if (expected == 183) "ARM64 (aarch64)" else "ARM32 (armv7)"
             throw IllegalStateException("Wrong binary architecture. This app requires " + expectedName)
@@ -439,7 +698,10 @@ class ToolchainManager(private val context: Context) {
             "PREFIX" to prefixDirectory.absolutePath,
             "HOME" to context.filesDir.absolutePath,
             "PATH" to (binDirectory.absolutePath + ":" + oldPath),
-            "LD_LIBRARY_PATH" to (libraryDirectory.absolutePath + ":" + oldLib),
+            "LD_LIBRARY_PATH" to (
+                (if (hasImportedNdkLayout()) File(ndkToolchainDirectory, "lib") else libraryDirectory).absolutePath +
+                    if (oldLib.isBlank()) "" else ":$oldLib"
+            ),
             "C_INCLUDE_PATH" to includeDirectory.absolutePath,
             "CPLUS_INCLUDE_PATH" to (File(includeDirectory, "c++/v1").absolutePath + ":" + includeDirectory.absolutePath),
             "LIBRARY_PATH" to libraryDirectory.absolutePath,
@@ -453,10 +715,12 @@ class ToolchainManager(private val context: Context) {
         val headers = File(includeDirectory, "c++/v1").isDirectory
         val raylib = File(raylibDirectory, "include/raylib.h").isFile &&
             File(raylibDirectory, "native_app_glue/android_native_app_glue.c").isFile
-        val abi = if (android.os.Process.is64Bit()) "ARM64" else "ARM32"
+        val abi = if (hasImportedNdkLayout()) "ARM32 NDK r30"
+            else if (android.os.Process.is64Bit()) "ARM64" else "ARM32"
         val headerState = if (headers) "ready" else "missing"
         val raylibState = if (raylib) "ready" else "missing"
-        val sysrootState = if (File(prefixDirectory, "include/android").isDirectory) "ready" else "missing"
+        val sysrootState = if (File(sysrootDirectory, "usr/include/stdlib.h").isFile ||
+            File(prefixDirectory, "include/stdlib.h").isFile) "ready" else "missing"
         return abi + " | clang++: " + state("clang++") + " | clangd: " + state("clangd") +
             " | Android sysroot: " + sysrootState + " | libc++ headers: " + headerState +
             " | Raylib SDK: " + raylibState
