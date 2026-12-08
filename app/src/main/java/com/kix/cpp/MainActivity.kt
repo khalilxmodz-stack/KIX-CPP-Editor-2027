@@ -524,6 +524,13 @@ class MainActivity : Activity() {
         gutter.text = (1..count).joinToString("\n")
     }
 
+    private fun scheduleLanguageServerChange() {
+        val client = clangdClient ?: return
+        val uri = editorFileUri()
+        val content = editor.text.toString()
+        val version = ++textVersion
+        mainHandler.postDelayed({ client.changeDocument(uri, version, content) }, 250)
+    }
     private fun safeFileName(name: String): String {
         val cleaned = name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9_.-]"), "_")
         return cleaned.ifBlank { "main.cpp" }
