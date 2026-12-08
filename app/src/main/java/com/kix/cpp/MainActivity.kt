@@ -1533,7 +1533,11 @@ class MainActivity : Activity() {
         val uri = data?.data ?: return
 
         if (requestCode == chooseClangArchive) {
-            val archiveName = queryDisplayName(uri) ?: "selected archive"
+            val archiveName = try {
+                queryDisplayName(uri) ?: uri.lastPathSegment ?: "selected archive"
+            } catch (_: Exception) {
+                uri.lastPathSegment ?: "selected archive"
+            }
             if (!archiveName.lowercase().endsWith(".tar.xz")) {
                 AlertDialog.Builder(this)
                     .setTitle("Select a TAR.XZ archive")
@@ -1565,10 +1569,10 @@ class MainActivity : Activity() {
                             .setPositiveButton("OK", null)
                             .show()
                     }
-                } catch (error: Exception) {
+                } catch (error: Throwable) {
+                    val message = error.message ?: error.javaClass.simpleName
                     mainHandler.post {
-                        progress.dismiss()
-                        val message = error.message ?: "Unknown import error"
+                        if (!isFinishing && !isDestroyed) progress.dismiss()
                         appendTerminal("Import Clang failed: " + message + "\n")
                         setStatus("Clang import failed")
                         AlertDialog.Builder(this)
