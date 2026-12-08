@@ -218,7 +218,7 @@ class CodeEditor(context: Context) : EditText(context) {
         val cursor = selectionStart.coerceIn(0, source.length)
         val beforeCursor = source.substring(0, cursor)
         val linePrefix = beforeCursor.substringAfterLast('\n')
-        if (linePrefix.substringAfterLast("//", "").isNotEmpty() ||
+        if (linePrefix.contains("//") ||
             linePrefix.count { it == '"' } % 2 == 1 ||
             linePrefix.count { it == '\'' } % 2 == 1
         ) {
@@ -271,8 +271,10 @@ class CodeEditor(context: Context) : EditText(context) {
                 setPadding(dp(10), 0, dp(8), 0)
                 minHeight = dp(31)
                 setOnClickListener {
-                    text.replace(replaceStart, cursor, suggestion)
-                    setSelection((replaceStart + suggestion.length).coerceAtMost(text.length))
+                    this@CodeEditor.text.replace(replaceStart, cursor, suggestion)
+                    this@CodeEditor.setSelection(
+                        (replaceStart + suggestion.length).coerceAtMost(this@CodeEditor.text.length)
+                    )
                     hideCompletionPopup()
                 }
             }
