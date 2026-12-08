@@ -26,7 +26,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ndk-root"
           tar -xJf "$RUNNER_TEMP/ndk-original.tar.xz" -C "$RUNNER_TEMP/ndk-root"
-          find "$RUNNER_TEMP/ndk-root" -path '*/toolchains/llvm/prebuilt/linux-arm/bin/clang' -type f -print -quit | grep -q .
+          find -L "$RUNNER_TEMP/ndk-root" -path '*/toolchains/llvm/prebuilt/linux-arm/bin/clang' -print -quit | grep -q .
 
       - name: Repack with a small XZ dictionary
         run: |
