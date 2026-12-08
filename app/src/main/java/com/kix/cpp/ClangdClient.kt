@@ -106,7 +106,7 @@ class ClangdClient(
         val bytes = message.toString().toByteArray(StandardCharsets.UTF_8)
         synchronized(outputLock) {
             val stream = output ?: return
-            stream.write(("Content-Length: ${bytes.size}\\r\\n\\r\\n").toByteArray(StandardCharsets.US_ASCII))
+            stream.write(("Content-Length: ${bytes.size}\r\n\r\n").toByteArray(StandardCharsets.US_ASCII))
             stream.write(bytes)
             stream.flush()
         }
