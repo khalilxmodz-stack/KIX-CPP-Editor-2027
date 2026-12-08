@@ -18,6 +18,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.app.ProgressDialog
+import android.view.MotionEvent
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -36,6 +38,10 @@ class MainActivity : Activity() {
     private lateinit var terminalInput: EditText
     private lateinit var fileLabel: TextView
     private lateinit var explorerPanel: LinearLayout
+    private lateinit var explorerDivider: View
+    private var explorerWidthDp = 136
+    private var explorerDragStartX = 0f
+    private var explorerDragStartWidth = 136
     private lateinit var explorerItems: LinearLayout
     private lateinit var tabsStrip: LinearLayout
     private lateinit var problemsPanel: LinearLayout
@@ -111,11 +117,11 @@ class MainActivity : Activity() {
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        header.addView(TextView(this).apply {
-            text = "MOBILE IDE"
-            textSize = 10f
-            setTextColor(Color.rgb(103, 170, 250))
-            typeface = Typeface.DEFAULT_BOLD
+        header.addView(toolButton("▶ RUN") { runCurrentCode() }.apply {
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(27, 112, 190)))
+            contentDescription = "Compile and run the current project"
         })
         root.addView(header)
 
@@ -132,7 +138,6 @@ class MainActivity : Activity() {
         toolbar.addView(toolButton("Open") { openDocument() })
         toolbar.addView(toolButton("Save") { saveDocument() })
         toolbar.addView(toolButton("Build") { buildCurrentProject() })
-        toolbar.addView(toolButton("Run") { runCurrentCode() })
         toolbar.addView(toolButton("Tab") { editor.insertTab() })
         toolbar.addView(toolButton("Install APK") { installBuiltApk() })
         toolbar.addView(toolButton("Debug") { debugBinary() })
@@ -198,7 +203,40 @@ class MainActivity : Activity() {
         explorerActions.addView(toolButton("+ File") { createNewFile() })
         explorerActions.addView(toolButton("+ Folder") { createNewFolder() })
         explorerPanel.addView(explorerActions)
-        workspace.addView(explorerPanel, LinearLayout.LayoutParams(dp(136), -1))
+        explorerWidthDp = getSharedPreferences("kix-editor-ui", MODE_PRIVATE)
+            .getInt("explorer_width_dp", 136).coerceIn(88, 280)
+        workspace.addView(explorerPanel, LinearLayout.LayoutParams(dp(explorerWidthDp), -1))
+        explorerDivider = View(this).apply {
+            setBackgroundColor(Color.rgb(47, 61, 80))
+            contentDescription = "Drag left or right to resize the file explorer"
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        explorerDragStartX = event.rawX
+                        explorerDragStartWidth = explorerWidthDp
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val delta = ((event.rawX - explorerDragStartX) / resources.displayMetrics.density).toInt()
+                        val newWidth = (explorerDragStartWidth + delta).coerceIn(88, 280)
+                        if (newWidth != explorerWidthDp) {
+                            explorerWidthDp = newWidth
+                            explorerPanel.layoutParams = explorerPanel.layoutParams.apply {
+                                width = dp(explorerWidthDp)
+                            }
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        getSharedPreferences("kix-editor-ui", MODE_PRIVATE)
+                            .edit().putInt("explorer_width_dp", explorerWidthDp).apply()
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        workspace.addView(explorerDivider, LinearLayout.LayoutParams(dp(14), -1))
 
         val editorArea = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -221,7 +259,6 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (suppressChanges || s == null) return
-                openTabBuffers[currentName] = s.toString()
                 openTabBuffers[currentName] = s.toString()
                 scheduleHighlight()
                 updateLineNumbers()
@@ -640,7 +677,9 @@ class MainActivity : Activity() {
     private fun showProjectExplorer() {
         refreshExplorerPanel()
         if (::explorerPanel.isInitialized) {
-            explorerPanel.visibility = if (explorerPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            val visibility = if (explorerPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            explorerPanel.visibility = visibility
+            explorerDivider.visibility = visibility
         }
     }
 
@@ -802,6 +841,10 @@ class MainActivity : Activity() {
 
     private fun buildCurrentProject() {
         val root = activeProject()
+        ensureRequiredTools(root) { buildCurrentProjectReady(root) }
+    }
+
+    private fun buildCurrentProjectReady(root: File) {
         if (File(root, "CMakeLists.txt").isFile) {
             buildWithCmake(root)
         } else if (File(root, "app/src/main/cpp/CMakeLists.txt").isFile) {
@@ -965,11 +1008,75 @@ class MainActivity : Activity() {
 
     private fun runCurrentCode() {
         val root = activeProject()
+        ensureRequiredTools(root) { runCurrentCodeReady(root) }
+    }
+
+    private fun runCurrentCodeReady(root: File) {
         when {
             File(root, "app/src/main/cpp/CMakeLists.txt").isFile -> runRaylibProject(root)
             File(root, "CMakeLists.txt").isFile -> buildWithCmake(root, runAfterBuild = true)
             else -> buildSingleCppFile(runAfterBuild = true)
         }
+    }
+
+    private fun ensureRequiredTools(root: File, onReady: () -> Unit) {
+        val needsRaylib = File(root, "app/src/main/cpp/CMakeLists.txt").isFile
+        val needsCompiler = !tools.isToolchainReady()
+        val needsRaylibSdk = needsRaylib && !tools.hasRaylibSdk()
+        if (!needsCompiler && !needsRaylibSdk) {
+            onReady()
+            return
+        }
+        val details = buildString {
+            if (needsCompiler) append("• Matching ARM Clang/Clang++, C++ runtime and Android sysroot\n")
+            if (needsRaylibSdk) append("• Raylib Android SDK for ARM32 and ARM64\n")
+            append("\nOne-time automatic download. The compiler package can be large and requires Internet.")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("KIX automatic development setup")
+            .setMessage(details)
+            .setPositiveButton("Download and install") { _, _ ->
+                val progress = ProgressDialog(this).apply {
+                    setMessage("Downloading and installing KIX development tools…")
+                    setProgressStyle(ProgressDialog.STYLE_SPINNER)
+                    setCancelable(false)
+                    setCanceledOnTouchOutside(false)
+                    show()
+                }
+                worker.execute {
+                    try {
+                        if (!tools.isToolchainReady()) {
+                            mainHandler.post { appendTerminal("Downloading the matching KIX Clang/Clang++ toolchain…\n") }
+                            tools.downloadAndInstallToolchain()
+                        }
+                        if (needsRaylibSdk && !tools.hasRaylibSdk()) {
+                            mainHandler.post { appendTerminal("Downloading the Raylib Android SDK…\n") }
+                            tools.downloadAndInstallRaylibSdk()
+                        }
+                        mainHandler.post {
+                            progress.dismiss()
+                            setStatus(tools.summary())
+                            appendTerminal("Automatic development setup completed.\n")
+                            startClangdIfAvailable()
+                            onReady()
+                        }
+                    } catch (error: Exception) {
+                        mainHandler.post {
+                            progress.dismiss()
+                            val message = error.message ?: "Unknown setup error"
+                            appendTerminal("Automatic setup failed: " + message + "\n")
+                            setStatus("Automatic toolchain setup failed")
+                            AlertDialog.Builder(this)
+                                .setTitle("Could not install development tools")
+                                .setMessage(message + "\n\nCheck your Internet connection and try again.")
+                                .setPositiveButton("OK", null)
+                                .show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Later", null)
+            .show()
     }
 
     private fun installBuiltApk() {
@@ -1206,6 +1313,7 @@ class MainActivity : Activity() {
 
     private fun showToolchainMenu() {
         val items = arrayOf(
+            "Download and install required tools automatically",
             "Import clang++ executable",
             "Import clangd language server",
             "Import CMake executable",
@@ -1220,15 +1328,16 @@ class MainActivity : Activity() {
             .setTitle("Toolchain · ${tools.summary()}")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> chooseToolFile("clang++", chooseCompiler)
-                    1 -> chooseToolFile("clangd", chooseClangd)
-                    2 -> chooseToolFile("cmake", chooseCmake)
-                    3 -> chooseToolFile("ninja", chooseNinja)
-                    4 -> chooseToolFile("gdb", chooseGdb)
+                    0 -> ensureRequiredTools(activeProject()) { setStatus("Development tools are ready") }
+                    1 -> chooseToolFile("clang++", chooseCompiler)
+                    2 -> chooseToolFile("clangd", chooseClangd)
+                    3 -> chooseToolFile("cmake", chooseCmake)
+                    4 -> chooseToolFile("ninja", chooseNinja)
                     5 -> chooseRaylibSdkArchive()
                     6 -> createRaylibProject(false)
                     7 -> createRaylibProject(true)
-                    8 -> chooseToolchainBundleArchive()
+                    8 -> createRaylibProject(true)
+                    9 -> chooseToolchainBundleArchive()
                 }
             }
             .setNegativeButton("Close", null)

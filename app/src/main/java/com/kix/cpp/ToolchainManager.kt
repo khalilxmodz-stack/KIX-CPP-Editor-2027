@@ -2,8 +2,13 @@ package com.kix.cpp
 
 import android.content.Context
 import android.net.Uri
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.zip.ZipInputStream
 
 class ToolchainManager(private val context: Context) {
@@ -13,7 +18,7 @@ class ToolchainManager(private val context: Context) {
     val binDirectory = File(prefixDirectory, "bin").apply { mkdirs() }
     val libraryDirectory = File(prefixDirectory, "lib").apply { mkdirs() }
     val includeDirectory = File(prefixDirectory, "include").apply { mkdirs() }
-    val sysrootDirectory = context.filesDir
+    val sysrootDirectory = prefixDirectory
     val projectDirectory = File(context.filesDir, "projects").apply { mkdirs() }
     val buildDirectory = File(context.filesDir, "build").apply { mkdirs() }
     val raylibDirectory = File(context.filesDir, "raylib-sdk")
@@ -63,43 +68,143 @@ class ToolchainManager(private val context: Context) {
     }
 
     // Imports a complete Termux-style runtime tree, not isolated ELF binaries.
+    fun isToolchainReady(): Boolean =
+        compiler() != null &&
+            cCompiler() != null &&
+            clangd() != null &&
+            File(includeDirectory, "c++/v1").isDirectory &&
+            File(includeDirectory, "android").isDirectory &&
+            File(includeDirectory, "stdlib.h").isFile &&
+            File(libraryDirectory, "libc++_shared.so").isFile
+
+    fun hasRaylibSdk(): Boolean =
+        File(raylibDirectory, "include/raylib.h").isFile &&
+            File(raylibDirectory, "arm64-v8a/libraylib.a").isFile &&
+            File(raylibDirectory, "armeabi-v7a/libraylib.a").isFile &&
+            File(raylibDirectory, "native_app_glue/android_native_app_glue.c").isFile
+
+    fun downloadAndInstallToolchain(): File {
+        if (isToolchainReady()) return prefixDirectory
+        val arch = if (android.os.Process.is64Bit()) "aarch64" else "arm"
+        val archive = File(context.cacheDir, "kix-clang-" + arch + ".zip")
+        try {
+            downloadAsset(
+                "https://github.com/khalilxmodz-stack/KIX-CPP-Editor-2027/releases/download/kix-native-toolchain-v1/kix-clang-" + arch + ".zip",
+                archive,
+                maxBundleBytes
+            )
+            return importToolchainBundle(archive)
+        } finally {
+            archive.delete()
+        }
+    }
+
+    fun downloadAndInstallRaylibSdk(): File {
+        if (hasRaylibSdk()) return raylibDirectory
+        val archive = File(context.cacheDir, "kix-raylib-android-sdk.zip")
+        try {
+            downloadAsset(
+                "https://github.com/khalilxmodz-stack/KIX-CPP-Editor-2027/releases/download/kix-raylib-6.2-sdk1/raylib-android-sdk.zip",
+                archive,
+                220L * 1024L * 1024L
+            )
+            return archive.inputStream().use { installRaylibSdk(it) }
+        } finally {
+            archive.delete()
+        }
+    }
+
+    private fun downloadAsset(url: String, destination: File, sizeLimit: Long) {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 25000
+            readTimeout = 90000
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "KIX-CPP-Editor/2027")
+            setRequestProperty("Accept", "application/octet-stream")
+        }
+        val temporary = File(destination.parentFile, destination.name + ".partial")
+        try {
+            val response = connection.responseCode
+            if (response != HttpURLConnection.HTTP_OK) {
+                throw IllegalStateException("Download server returned HTTP " + response)
+            }
+            val length = connection.contentLengthLong
+            if (length > sizeLimit) throw IllegalStateException("Download exceeds the allowed size")
+            temporary.delete()
+            var copied = 0L
+            BufferedInputStream(connection.inputStream).use { input ->
+                BufferedOutputStream(FileOutputStream(temporary)).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        copied += count
+                        if (copied > sizeLimit) throw IllegalStateException("Download exceeded its size limit")
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            if (copied == 0L || (length >= 0 && copied != length)) {
+                throw IllegalStateException("The downloaded archive is incomplete")
+            }
+            destination.delete()
+            if (!temporary.renameTo(destination)) {
+                temporary.copyTo(destination, overwrite = true)
+                temporary.delete()
+            }
+        } finally {
+            temporary.delete()
+            connection.disconnect()
+        }
+    }
+
     fun importToolchainBundle(uri: Uri): File {
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Cannot open selected toolchain ZIP")
+        return input.use { installToolchainBundle(it) }
+    }
+
+    private fun importToolchainBundle(archive: File): File =
+        archive.inputStream().use { installToolchainBundle(it) }
+
+    private fun installToolchainBundle(input: InputStream): File {
         val staging = File(context.filesDir, "kix-toolchain.installing")
         deleteRecursively(staging)
         staging.mkdirs()
-        extractZipSafely(uri, staging, maxBundleBytes)
+        extractZipSafely(input, staging, maxBundleBytes)
 
         val payload = File(staging, "usr").takeIf { it.isDirectory } ?: staging
         val compilerFile = File(payload, "bin/clang++")
+        val cCompilerFile = File(payload, "bin/clang")
         val clangdFile = File(payload, "bin/clangd")
         verifyElfArchitecture(compilerFile)
+        verifyElfArchitecture(cCompilerFile)
         verifyElfArchitecture(clangdFile)
 
         val metadata = File(staging, "metadata.json").takeIf { it.isFile }
             ?: File(payload, "metadata.json").takeIf { it.isFile }
         if (metadata != null) {
-            val text = metadata.readText(Charsets.UTF_8)
+            val metadataText = metadata.readText(Charsets.UTF_8)
             val expectedAbi = if (android.os.Process.is64Bit()) "aarch64" else "arm"
-            require(text.contains("\"abi\":\"" + expectedAbi + "\"")) {
+            require(metadataText.contains("\"abi\":\"" + expectedAbi + "\"")) {
                 "This toolchain archive targets another ABI. Expected " + expectedAbi
             }
         }
 
-        val hasCppHeaders = File(payload, "include/c++/v1").isDirectory ||
-            File(payload, "include/c++").isDirectory
-        val hasClangResourceHeaders = File(payload, "lib/clang").isDirectory
-        val hasRuntime = File(payload, "lib/libc++_shared.so").isFile
-        val hasAndroidHeaders = File(payload, "include/android").isDirectory
-        require(hasCppHeaders) { "Toolchain is missing libc++ C++ headers" }
-        require(hasClangResourceHeaders) { "Toolchain is missing Clang resource headers" }
-        require(hasRuntime) { "Toolchain is missing lib/libc++_shared.so" }
-        require(hasAndroidHeaders) { "Toolchain is missing Android NDK sysroot headers" }
+        require(File(payload, "include/c++/v1").isDirectory ||
+            File(payload, "include/c++").isDirectory) { "Toolchain is missing libc++ C++ headers" }
+        require(File(payload, "lib/clang").isDirectory) { "Toolchain is missing Clang resource headers" }
+        require(File(payload, "lib/libc++_shared.so").isFile) { "Toolchain is missing libc++_shared.so" }
+        require(File(payload, "include/android").isDirectory) { "Toolchain is missing Android sysroot headers" }
+        require(File(payload, "include/stdlib.h").isFile) { "Toolchain is missing standard C headers" }
 
         setExecutableTree(File(payload, "bin"))
         val libexec = File(payload, "libexec")
         if (libexec.isDirectory) setExecutableTree(libexec)
-        require(compilerFile.canExecute() && clangdFile.canExecute()) {
-            "Could not activate clang++ and clangd executables"
+        require(compilerFile.canExecute() && cCompilerFile.canExecute() && clangdFile.canExecute()) {
+            "Could not activate clang, clang++ and clangd executables"
         }
 
         val activeStaging = if (payload == staging) staging else File(context.filesDir, "kix-toolchain-prefix.installing")
@@ -107,7 +212,6 @@ class ToolchainManager(private val context: Context) {
             deleteRecursively(activeStaging)
             if (!payload.renameTo(activeStaging)) copyDirectory(payload, activeStaging)
         }
-
         val backup = File(context.filesDir, "usr.previous")
         deleteRecursively(backup)
         if (prefixDirectory.exists() && !prefixDirectory.renameTo(backup)) {
@@ -123,42 +227,47 @@ class ToolchainManager(private val context: Context) {
         }
         deleteRecursively(backup)
         deleteRecursively(staging)
+        require(isToolchainReady()) { "The installed toolchain failed its final validation" }
         return prefixDirectory
     }
 
     fun importRaylibSdk(uri: Uri): File {
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("Cannot open selected Raylib SDK ZIP")
+        return input.use { installRaylibSdk(it) }
+    }
+
+    private fun installRaylibSdk(input: InputStream): File {
         val staging = File(context.filesDir, "raylib-sdk.installing")
         deleteRecursively(staging)
         staging.mkdirs()
-        extractZipSafely(uri, staging, 220L * 1024L * 1024L)
-        val valid = File(staging, "include/raylib.h").isFile &&
-            File(staging, "arm64-v8a/libraylib.a").isFile &&
-            File(staging, "armeabi-v7a/libraylib.a").isFile &&
-            File(staging, "native_app_glue/android_native_app_glue.c").isFile &&
-            File(staging, "native_app_glue/android_native_app_glue.h").isFile
-        require(valid) {
-            "Invalid Raylib SDK: both ARM libraries, headers and NativeActivity glue are required. Rebuild/download the latest SDK."
-        }
+        extractZipSafely(input, staging, 220L * 1024L * 1024L)
+        require(
+            File(staging, "include/raylib.h").isFile &&
+                File(staging, "arm64-v8a/libraylib.a").isFile &&
+                File(staging, "armeabi-v7a/libraylib.a").isFile &&
+                File(staging, "native_app_glue/android_native_app_glue.c").isFile &&
+                File(staging, "native_app_glue/android_native_app_glue.h").isFile
+        ) { "The downloaded Raylib SDK is incomplete or incompatible." }
         val backup = File(context.filesDir, "raylib-sdk.previous")
         deleteRecursively(backup)
         if (raylibDirectory.exists() && !raylibDirectory.renameTo(backup)) {
             deleteRecursively(staging)
-            throw IllegalStateException("Cannot replace the previous Raylib SDK")
+            throw IllegalStateException("Cannot back up the previous Raylib SDK")
         }
         if (!staging.renameTo(raylibDirectory)) {
             if (backup.exists()) backup.renameTo(raylibDirectory)
             deleteRecursively(staging)
-            throw IllegalStateException("Cannot activate Raylib SDK")
+            throw IllegalStateException("Cannot activate the Raylib SDK")
         }
         deleteRecursively(backup)
+        require(hasRaylibSdk()) { "The Raylib SDK failed its final validation" }
         return raylibDirectory
     }
 
-    private fun extractZipSafely(uri: Uri, destination: File, sizeLimit: Long) {
-        val input = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("Cannot open ZIP archive")
+    private fun extractZipSafely(source: InputStream, destination: File, sizeLimit: Long) {
         var extractedBytes = 0L
-        input.use { raw ->
+        source.use { raw ->
             ZipInputStream(raw).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
@@ -239,6 +348,7 @@ class ToolchainManager(private val context: Context) {
             "C_INCLUDE_PATH" to includeDirectory.absolutePath,
             "CPLUS_INCLUDE_PATH" to (File(includeDirectory, "c++/v1").absolutePath + ":" + includeDirectory.absolutePath),
             "LIBRARY_PATH" to libraryDirectory.absolutePath,
+            "ANDROID_SYSROOT" to prefixDirectory.absolutePath,
             "TMPDIR" to context.cacheDir.absolutePath
         )
     }
@@ -251,8 +361,10 @@ class ToolchainManager(private val context: Context) {
         val abi = if (android.os.Process.is64Bit()) "ARM64" else "ARM32"
         val headerState = if (headers) "ready" else "missing"
         val raylibState = if (raylib) "ready" else "missing"
+        val sysrootState = if (File(prefixDirectory, "include/android").isDirectory) "ready" else "missing"
         return abi + " | clang++: " + state("clang++") + " | clangd: " + state("clangd") +
-            " | libc++ headers: " + headerState + " | Raylib SDK: " + raylibState
+            " | Android sysroot: " + sysrootState + " | libc++ headers: " + headerState +
+            " | Raylib SDK: " + raylibState
     }
 
     private fun setExecutableTree(directory: File) {

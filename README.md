@@ -37,7 +37,7 @@ The **Build KIX Clang and Clangd Toolchains** workflow builds complete Termux-co
 
 Each archive contains a `usr/` runtime tree rather than single ELF files: Clang/Clangd executables, their shared libraries, libc++ runtime and headers, Clang resource headers, linker tools, Android headers and sysroot files. The build patches the Termux prefix to `/data/data/com.kix.cpp/files/usr`, which is KIX's app-private prefix.
 
-Open GitHub Actions → **Build KIX Clang and Clangd Toolchains** and download the artifact matching the installed KIX app's process ABI. In KIX C++ Editor, open **Toolchain → Import complete Clang/Clangd + C++ toolchain ZIP**.
+KIX publishes ARM32 and ARM64 toolchain ZIPs as fixed GitHub Release assets. The app selects the correct ABI and automatically downloads and installs Clang/Clang++, libc++, Android headers and sysroot the first time you press **Run** or **Build**. Manual ZIP import remains available only as an advanced fallback.
 
 KIX detects its actual process ABI; it does not select the bundle based only on the phone CPU. A phone with a 64-bit-capable processor but a 32-bit Android OS must import the ARM32 `arm` archive. Do not import the ARM64 archive into a 32-bit app process.
 
@@ -53,16 +53,14 @@ The **Build Raylib Android SDK** workflow builds Raylib 6.2 static libraries for
 - `native_app_glue/` — Android NativeActivity glue source and header.
 - The upstream Raylib license and SDK notes.
 
-Download the `KIX-Raylib-Android-SDK-6.2` artifact and import its ZIP in KIX C++ Editor → **Toolchain → Import Raylib SDK ZIP**.
+The Raylib SDK is published at a fixed GitHub Release URL. The first Run or Build of a Raylib project downloads and installs it automatically; no ZIP picker is needed.
 
 ## Build and run a Raylib game on Android
 
-1. Install the Clang/Clangd archive that matches the KIX app ABI.
-2. Import the Raylib SDK ZIP.
-3. Create a Raylib 2D or 3D starter from the Toolchain menu.
-4. Edit `app/src/main/cpp/main.cpp`.
-5. Press **Build**. KIX compiles the game source and Android NativeActivity glue, links the matching Raylib static library, builds `libmain.so`, assembles an APK and signs it using a key held in Android Keystore.
-6. Press **Run**. Android's package installer asks for user confirmation. After installation, KIX launches the game.
+1. Create a Raylib 2D or 3D starter from the Toolchain menu.
+2. Edit `app/src/main/cpp/main.cpp`.
+3. Press **Run**. KIX downloads missing compiler/sysroot and Raylib SDK files once, compiles a native game module and opens it in the in-app NativeActivity runner without creating an APK.
+4. Use **Build** only when you explicitly want an installable APK, then **Install APK** to pass it to Android for confirmation.
 
 The resulting APK is written to the project's `build/KIX-Raylib-Game.apk` directory. The generated game uses the current KIX app process ABI; build separately on an ARM32 KIX app process and an ARM64 KIX app process to produce APKs for both architectures.
 
@@ -96,3 +94,12 @@ The application source is released under the MIT License. Third-party tools and 
 - The **Tab** toolbar key inserts indentation; hardware Tab and Shift+Tab remain supported.
 - Explorer has collapsible directories, source file markers, file/folder creation, and file deletion actions.
 - Tabs preserve unsaved buffers when switching and can be closed individually. At least one tab remains open.
+
+
+## Automatic one-time development setup
+
+Run and Build offer automatic setup when compiler files or Raylib SDK files are missing. KIX downloads the matching Clang/Clang++ runtime, libc++ headers/runtime, Android sysroot and (for Raylib projects) Raylib 6.2 Android SDK from fixed HTTPS Release URLs. The app detects its own process ABI and installs everything into its private storage. Normal use no longer needs manual ZIP imports.
+
+The initial compiler download is large and requires Internet. Installed files are reused locally on later runs. If KIX is reinstalled or its private app data is cleared, it may need to download them again.
+
+The header has a persistent **▶ RUN** button. The Explorer divider can be dragged left or right; the selected width is saved.

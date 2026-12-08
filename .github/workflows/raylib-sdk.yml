@@ -1,4 +1,4 @@
-name: Build Raylib Android SDK
+name: Build and publish Raylib Android SDK
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
       - ".github/workflows/raylib-sdk.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-raylib-sdk:
@@ -19,27 +19,27 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-
       - name: Install Android NDK
         run: sdkmanager "ndk;27.2.12479018"
-
       - name: Build Raylib static libraries
         env:
           ANDROID_NDK: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
         run: bash tools/build-raylib-android-sdk.sh
-
-      - name: Verify NativeActivity glue is present
+      - name: Verify SDK
         run: |
+          test -s dist/raylib-sdk/arm64-v8a/libraylib.a
+          test -s dist/raylib-sdk/armeabi-v7a/libraylib.a
           test -s dist/raylib-sdk/native_app_glue/android_native_app_glue.c
-          test -s dist/raylib-sdk/native_app_glue/android_native_app_glue.h
-
-      - name: Upload Raylib SDK ZIP
-        uses: actions/upload-artifact@v4
+          test -s dist/raylib-android-sdk.zip
+      - name: Publish fixed Raylib download URL for KIX
+        uses: softprops/action-gh-release@v2
         with:
-          name: KIX-Raylib-Android-SDK-6.2
-          path: dist/raylib-android-sdk.zip
-          if-no-files-found: error
-          retention-days: 30
+          tag_name: kix-raylib-6.2-sdk1
+          name: KIX Raylib Android SDK 6.2
+          target_commitish: main
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: dist/raylib-android-sdk.zip

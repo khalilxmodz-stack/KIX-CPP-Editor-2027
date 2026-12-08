@@ -1,4 +1,4 @@
-name: Build KIX Clang and Clangd Toolchains
+name: Build and publish KIX Clang toolchains
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-toolchain:
@@ -23,14 +23,45 @@ jobs:
     steps:
       - name: Checkout KIX
         uses: actions/checkout@v4
-
-      - name: Build complete Android-native Clang/Clangd bundle
+      - name: Build Android-native Clang and Clangd bundle
         run: bash tools/build-clang-toolchain.sh "${{ matrix.arch }}"
-
-      - name: Upload ABI-specific toolchain
+      - name: Upload ABI-specific bundle for publishing
         uses: actions/upload-artifact@v4
         with:
           name: KIX-Clang-${{ matrix.arch }}
           path: dist/toolchains/kix-clang-${{ matrix.arch }}.zip
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 2
+
+  publish-toolchains:
+    name: Publish permanent toolchain downloads
+    needs: build-toolchain
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download ARM64 toolchain
+        uses: actions/download-artifact@v4
+        with:
+          name: KIX-Clang-aarch64
+          path: dist/toolchains
+      - name: Download ARM32 toolchain
+        uses: actions/download-artifact@v4
+        with:
+          name: KIX-Clang-arm
+          path: dist/toolchains
+      - name: Verify both assets
+        run: |
+          test -s dist/toolchains/kix-clang-aarch64.zip
+          test -s dist/toolchains/kix-clang-arm.zip
+          sha256sum dist/toolchains/*.zip
+      - name: Publish fixed download URLs for KIX
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: kix-native-toolchain-v1
+          name: KIX Native Toolchain v1
+          target_commitish: main
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          files: |
+            dist/toolchains/kix-clang-aarch64.zip
+            dist/toolchains/kix-clang-arm.zip
