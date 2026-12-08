@@ -707,6 +707,7 @@ class MainActivity : Activity() {
             currentName = queryDisplayName(uri) ?: "source.cpp"
             fileLabel.text = currentName
             setEditorText(content)
+            renderTabs()
             writeProjectCopy(content)
             startClangdIfAvailable()
             setStatus("Opened $currentName")
@@ -746,7 +747,10 @@ class MainActivity : Activity() {
         worker.execute {
             try {
                 val config = executeProcess(configure, root)
-                mainHandler.post { appendTerminal(config.output) }
+                mainHandler.post {
+                    appendTerminal(config.output)
+                    updateProblems(config.output, config.exitCode)
+                }
                 if (config.exitCode != 0) {
                     mainHandler.post { setStatus("CMake configure failed (${config.exitCode})") }
                     return@execute
@@ -758,8 +762,7 @@ class MainActivity : Activity() {
                 )
                 mainHandler.post {
                     appendTerminal(built.output)
-                    updateProblems(config.output + "
-" + built.output, built.exitCode)
+                    updateProblems(config.output + "\n" + built.output, built.exitCode)
                     outputBinary = outputDirectory.walkTopDown()
                         .firstOrNull { it.isFile && it.canExecute() && !it.name.endsWith(".so") && !it.name.endsWith(".a") }
                     setStatus(if (built.exitCode == 0) "CMake build succeeded" else "CMake build failed (${built.exitCode})")
@@ -810,8 +813,12 @@ class MainActivity : Activity() {
             updateProblems("Raylib main.cpp was not found.", 1)
             return
         }
-        if (editorFile().canonicalFile == source.canonicalFile) {
-            source.writeText(editor.text.toString(), Charsets.UTF_8)
+        try {
+            editorFile().writeText(editor.text.toString(), Charsets.UTF_8)
+        } catch (error: Exception) {
+            showTerminalMessage("Cannot save current editor buffer: ${error.message}\n")
+            setStatus("Raylib source save failed")
+            return
         }
 
         val target = if (abi == "arm64-v8a") "aarch64-linux-android23" else "armv7a-linux-androideabi23"
