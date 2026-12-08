@@ -7,8 +7,6 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 class ClangdClient(
     private val executable: File,
@@ -19,8 +17,6 @@ class ClangdClient(
     private var input: BufferedInputStream? = null
     private var output: BufferedOutputStream? = null
     private val outputLock = Any()
-    private val nextId = AtomicInteger(2)
-    private val callbacks = ConcurrentHashMap<Int, (List<String>) -> Unit>()
     @Volatile private var initialized = false
     @Volatile private var openedUri: String? = null
     @Volatile private var openedText: String = ""
@@ -84,19 +80,6 @@ class ClangdClient(
         sendNotification("textDocument/didChange", JSONObject()
             .put("textDocument", JSONObject().put("uri", uri).put("version", version))
             .put("contentChanges", JSONArray().put(JSONObject().put("text", text))))
-    }
-
-    fun complete(uri: String, line: Int, character: Int, callback: (List<String>) -> Unit) {
-        if (!initialized) {
-            callback(emptyList())
-            return
-        }
-        val id = nextId.getAndIncrement()
-        callbacks[id] = callback
-        val params = JSONObject()
-            .put("textDocument", JSONObject().put("uri", uri))
-            .put("position", JSONObject().put("line", line).put("character", character))
-        sendRequest(id, "textDocument/completion", params)
     }
 
     private fun sendRequest(id: Int, method: String, params: JSONObject) {
@@ -164,24 +147,8 @@ class ClangdClient(
             val uri = openedUri
             if (uri != null) sendDidOpen(uri, openedText)
             onStatus("Clangd connected")
-            return
         }
-        val callback = callbacks.remove(id) ?: return
-        val result = message.opt("result")
-        val items = when (result) {
-            is JSONArray -> result
-            is JSONObject -> result.optJSONArray("items") ?: JSONArray()
-            else -> JSONArray()
-        }
-        val suggestions = ArrayList<String>()
-        for (index in 0 until items.length()) {
-            val item = items.optJSONObject(index) ?: continue
-            val label = item.optString("label")
-            if (label.isNotBlank()) suggestions.add(label)
-        }
-        callback(suggestions.distinct().take(40))
     }
-
     fun close() {
         try {
             if (initialized) sendNotification("shutdown", JSONObject())
@@ -189,6 +156,5 @@ class ClangdClient(
         }
         try { process?.destroy() } catch (_: Exception) { }
         initialized = false
-        callbacks.clear()
     }
 }

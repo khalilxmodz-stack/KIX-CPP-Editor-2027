@@ -3,3 +3,8 @@ project(kix_engine LANGUAGES CXX)
 add_library(kix_engine SHARED native_engine.cpp)
 target_compile_features(kix_engine PRIVATE cxx_std_17)
 target_compile_options(kix_engine PRIVATE -Wall -Wextra -Wpedantic)
+
+add_library(kix_raylib_host SHARED raylib_host.cpp)
+target_compile_features(kix_raylib_host PRIVATE cxx_std_17)
+target_compile_options(kix_raylib_host PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(kix_raylib_host PRIVATE android log dl)

@@ -3,7 +3,6 @@ package com.kix.cpp
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -11,13 +10,9 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
-import android.widget.ArrayAdapter
 import android.widget.EditText
-import android.widget.ListView
-import android.widget.PopupWindow
 
 class CodeEditor(context: Context) : EditText(context) {
-    private var suggestionPopup: PopupWindow? = null
     private var smartEditInProgress = false
     private var previousText = ""
     private var changedStart = 0
@@ -173,36 +168,9 @@ class CodeEditor(context: Context) : EditText(context) {
         }
     }
 
-    fun showSuggestions(items: List<String>, onSelected: (String) -> Unit) {
-        suggestionPopup?.dismiss()
-        if (items.isEmpty() || !isShown) return
-        val list = ListView(context).apply {
-            divider = ColorDrawable(Color.rgb(47, 58, 75))
-            dividerHeight = dp(1)
-            background = ColorDrawable(Color.rgb(29, 37, 51))
-            adapter = ArrayAdapter(context, android.R.layout.simple_list_item_1, items)
-            setOnItemClickListener { _, _, position, _ ->
-                val selected = items.getOrNull(position) ?: return@setOnItemClickListener
-                suggestionPopup?.dismiss()
-                onSelected(selected)
-            }
-        }
-        val height = (items.size * dp(44)).coerceAtMost(dp(240))
-        val popup = PopupWindow(list, dp(260), height, true).apply {
-            setBackgroundDrawable(ColorDrawable(Color.rgb(29, 37, 51)))
-            isOutsideTouchable = true
-            elevation = dp(8).toFloat()
-        }
-        suggestionPopup = popup
-        val cursor = selectionStart.coerceAtLeast(0)
-        val line = layout?.getLineForOffset(cursor) ?: 0
-        val y = (layout?.getLineBottom(line) ?: 0) + paddingTop - scrollY
-        popup.showAsDropDown(this, dp(4), y.coerceAtLeast(0))
-    }
-
-    fun dismissSuggestions() {
-        suggestionPopup?.dismiss()
-        suggestionPopup = null
+    fun insertTab() {
+        requestFocus()
+        insertIndentOrUnindent(false)
     }
 
     private fun dp(value: Int): Int =

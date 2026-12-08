@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private lateinit var problemsOutput: TextView
     private val openTabs = mutableListOf<String>()
     private val openTabBuffers = mutableMapOf<String, String>()
+    private val expandedExplorerFolders = mutableSetOf<String>("")
+    private var explorerRowCount = 0
     private val installGameCode = 1010
     private var pendingGameInstall: File? = null
 
@@ -55,7 +57,6 @@ class MainActivity : Activity() {
     private var clangdClient: ClangdClient? = null
     private var textVersion = 1
     private var suppressChanges = false
-    private var completionRunnable: Runnable? = null
     private var highlightRunnable: Runnable? = null
     private var pendingToolName = ""
 
@@ -131,9 +132,10 @@ class MainActivity : Activity() {
         toolbar.addView(toolButton("Open") { openDocument() })
         toolbar.addView(toolButton("Save") { saveDocument() })
         toolbar.addView(toolButton("Build") { buildCurrentProject() })
-        toolbar.addView(toolButton("Run") { runBinary() })
+        toolbar.addView(toolButton("Run") { runCurrentCode() })
+        toolbar.addView(toolButton("Tab") { editor.insertTab() })
+        toolbar.addView(toolButton("Install APK") { installBuiltApk() })
         toolbar.addView(toolButton("Debug") { debugBinary() })
-        toolbar.addView(toolButton("Complete") { showCompletions(true) })
         toolbar.addView(toolButton("Terminal") { toggleTerminal() })
         toolbar.addView(toolButton("Problems") { showProblems() })
         toolbar.addView(toolButton("Toolchain") { showToolchainMenu() })
@@ -189,7 +191,13 @@ class MainActivity : Activity() {
         }
         explorerScroll.addView(explorerItems)
         explorerPanel.addView(explorerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        explorerPanel.addView(toolButton("+ New file") { createNewFile() })
+        val explorerActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        explorerActions.addView(toolButton("+ File") { createNewFile() })
+        explorerActions.addView(toolButton("+ Folder") { createNewFolder() })
+        explorerPanel.addView(explorerActions)
         workspace.addView(explorerPanel, LinearLayout.LayoutParams(dp(136), -1))
 
         val editorArea = LinearLayout(this).apply {
@@ -214,10 +222,10 @@ class MainActivity : Activity() {
             override fun afterTextChanged(s: Editable?) {
                 if (suppressChanges || s == null) return
                 openTabBuffers[currentName] = s.toString()
+                openTabBuffers[currentName] = s.toString()
                 scheduleHighlight()
                 updateLineNumbers()
                 scheduleLanguageServerChange()
-                scheduleCompletion()
             }
         })
         editorArea.addView(editor, LinearLayout.LayoutParams(0, -1, 1f))
@@ -310,33 +318,80 @@ class MainActivity : Activity() {
     private fun refreshExplorerPanel() {
         if (!::explorerItems.isInitialized) return
         explorerItems.removeAllViews()
-        val root = activeProject()
-        val files = root.walkTopDown()
-            .filter { it.isFile }
-            .filter { !it.invariantSeparatorsPath.contains("/.kix-build/") }
-            .filter { !it.invariantSeparatorsPath.contains("/build/") }
-            .filter { it.name != ".DS_Store" }
-            .sortedBy { it.relativeTo(root).invariantSeparatorsPath.lowercase() }
-            .take(250)
-            .toList()
-        if (files.isEmpty()) {
+        explorerRowCount = 0
+        val root = activeProject().canonicalFile
+        renderExplorerDirectory(root, root, 0)
+        if (explorerRowCount == 0) {
             explorerItems.addView(TextView(this).apply {
-                text = "  No files"
+                text = "  Empty workspace"
                 textSize = 11f
                 setTextColor(Color.rgb(121, 137, 160))
+                setPadding(dp(5), dp(10), dp(3), dp(8))
             })
-            return
         }
-        files.forEach { file ->
-            val relative = file.relativeTo(root).invariantSeparatorsPath
+    }
+
+    private fun renderExplorerDirectory(directory: File, root: File, depth: Int) {
+        if (depth > 12 || explorerRowCount >= 350) return
+        val ignored = setOf(".git", ".gradle", ".idea", ".kix-build", "build", ".cxx")
+        val children = directory.listFiles()
+            ?.filter { it.name != ".DS_Store" && !(it.isDirectory && it.name in ignored) }
+            ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+            ?: return
+        children.forEach { child ->
+            if (explorerRowCount >= 350) return
+            val relative = child.relativeTo(root).invariantSeparatorsPath
+            val folder = child.isDirectory
+            val expanded = relative in expandedExplorerFolders
+            val symbol = if (folder) {
+                if (expanded) "▾" else "▸"
+            } else when (child.extension.lowercase()) {
+                "c", "cc", "cpp", "cxx", "h", "hh", "hpp" -> "C"
+                "cmake", "txt" -> "≡"
+                "md" -> "M"
+                "png", "jpg", "jpeg" -> "▧"
+                else -> "·"
+            }
             explorerItems.addView(TextView(this).apply {
-                text = (if (relative == currentName) "▸ " else "  ") + relative.substringAfterLast("/")
+                text = "  ".repeat(depth) + symbol + " " + child.name
                 textSize = 11f
                 maxLines = 1
-                setTextColor(if (relative == currentName) Color.rgb(137, 191, 255) else Color.rgb(183, 194, 212))
-                setPadding(dp(4), dp(7), dp(2), dp(7))
-                setOnClickListener { openProjectFile(file) }
+                setTextColor(when {
+                    relative == currentName -> Color.rgb(137, 191, 255)
+                    folder -> Color.rgb(212, 179, 126)
+                    else -> Color.rgb(183, 194, 212)
+                })
+                setPadding(dp(4), dp(7), dp(3), dp(7))
+                setOnClickListener {
+                    if (folder) {
+                        if (expanded) expandedExplorerFolders.remove(relative)
+                        else expandedExplorerFolders.add(relative)
+                        refreshExplorerPanel()
+                    } else openProjectFile(child)
+                }
+                setOnLongClickListener {
+                    if (folder) {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle(child.name)
+                            .setItems(arrayOf("Create file here", "Create folder here")) { _, which ->
+                                if (which == 0) createNewFileIn(relative) else createNewFolderIn(relative)
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    } else {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle(child.name)
+                            .setItems(arrayOf("Open", "Delete")) { _, which ->
+                                if (which == 0) openProjectFile(child) else deleteProjectFile(child)
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                    true
+                }
             })
+            explorerRowCount++
+            if (folder && expanded) renderExplorerDirectory(child, root, depth + 1)
         }
     }
 
@@ -388,6 +443,10 @@ class MainActivity : Activity() {
     }
 
     private fun closeTab(tab: String) {
+        if (openTabs.size <= 1) {
+            setStatus("Keep at least one editor tab open")
+            return
+        }
         openTabs.remove(tab)
         openTabBuffers.remove(tab)
         if (tab == currentName && openTabs.isNotEmpty()) {
@@ -465,71 +524,6 @@ class MainActivity : Activity() {
         gutter.text = (1..count).joinToString("\n")
     }
 
-    private fun currentPrefix(): String {
-        val cursor = editor.selectionStart.coerceAtLeast(0)
-        var start = cursor
-        while (start > 0) {
-            val char = editor.text[start - 1]
-            if (!char.isLetterOrDigit() && char != '_') break
-            start--
-        }
-        return editor.text.substring(start, cursor)
-    }
-
-    private fun scheduleLanguageServerChange() {
-        val client = clangdClient ?: return
-        val uri = editorFileUri()
-        val content = editor.text.toString()
-        val version = ++textVersion
-        mainHandler.postDelayed({ client.changeDocument(uri, version, content) }, 250)
-    }
-
-    private fun scheduleCompletion() {
-        completionRunnable?.let(mainHandler::removeCallbacks)
-        val task = Runnable {
-            val cursor = editor.selectionStart
-            if (cursor <= 0) return@Runnable
-            val prefix = currentPrefix()
-            if (prefix.length >= 2 || editor.text[cursor - 1] == '.') showCompletions(false)
-            else editor.dismissSuggestions()
-        }
-        completionRunnable = task
-        mainHandler.postDelayed(task, 180)
-    }
-
-    private fun showCompletions(manual: Boolean) {
-        val prefix = currentPrefix()
-        val local = CompletionProvider.suggest(prefix, if (manual) 30 else 18)
-        val client = clangdClient
-        if (client == null) {
-            editor.showSuggestions(local) { applyCompletion(it) }
-            return
-        }
-        val cursor = editor.selectionStart.coerceAtLeast(0)
-        val beforeCursor = editor.text.substring(0, cursor)
-        val line = beforeCursor.count { it == '\n' }
-        val column = beforeCursor.substringAfterLast('\n').length
-        client.complete(editorFileUri(), line, column) { remote ->
-            mainHandler.post {
-                editor.showSuggestions((remote + local).distinct().take(35)) { applyCompletion(it) }
-            }
-        }
-        if (local.isNotEmpty()) editor.showSuggestions(local) { applyCompletion(it) }
-    }
-
-    private fun applyCompletion(value: String) {
-        val cursor = editor.selectionStart.coerceAtLeast(0)
-        var start = cursor
-        while (start > 0) {
-            val char = editor.text[start - 1]
-            if (!char.isLetterOrDigit() && char != '_') break
-            start--
-        }
-        editor.text.replace(start, cursor, value)
-        editor.setSelection((start + value.length).coerceAtMost(editor.text.length))
-        editor.requestFocus()
-    }
-
     private fun safeFileName(name: String): String {
         val cleaned = name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9_.-]"), "_")
         return cleaned.ifBlank { "main.cpp" }
@@ -581,6 +575,61 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun createNewFolder() = createNewFolderIn("")
+
+    private fun createNewFolderIn(parent: String) {
+        val input = EditText(this).apply { hint = "Folder name"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle(if (parent.isBlank()) "New folder" else "New folder in " + parent)
+            .setView(input).setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank() || name.startsWith("/") || name.split('/').any { it.isBlank() || it == ".." }) { setStatus("Invalid folder name"); return@setPositiveButton }
+                val relative = listOf(parent, name).filter { it.isNotBlank() }.joinToString("/")
+                val root = activeProject().canonicalFile
+                val folder = File(root, relative).canonicalFile
+                if (!folder.path.startsWith(root.path + File.separator)) { setStatus("Invalid folder path"); return@setPositiveButton }
+                if (!folder.exists() && !folder.mkdirs()) { setStatus("Could not create folder"); return@setPositiveButton }
+                expandedExplorerFolders.add(parent)
+                expandedExplorerFolders.add(relative)
+                refreshExplorerPanel()
+                setStatus("Created folder " + relative)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun createNewFileIn(parent: String) {
+        val input = EditText(this).apply { hint = "main.cpp"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("New file in " + parent)
+            .setView(input).setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank() || name.startsWith("/") || name.split('/').any { it.isBlank() || it == ".." }) { setStatus("Invalid file name"); return@setPositiveButton }
+                val relative = listOf(parent, name).filter { it.isNotBlank() }.joinToString("/")
+                val root = activeProject().canonicalFile
+                val file = File(root, relative).canonicalFile
+                if (!file.path.startsWith(root.path + File.separator) || file.isDirectory) { setStatus("Invalid project file"); return@setPositiveButton }
+                file.parentFile?.mkdirs()
+                if (!file.exists()) file.writeText("", Charsets.UTF_8)
+                expandedExplorerFolders.add(parent)
+                openProjectFile(file)
+            }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun deleteProjectFile(file: File) {
+        val root = activeProject().canonicalFile
+        val selected = file.canonicalFile
+        if (!selected.path.startsWith(root.path + File.separator) || !selected.isFile) { setStatus("Cannot delete this file"); return }
+        val relative = selected.relativeTo(root).invariantSeparatorsPath
+        if (relative == currentName) { setStatus("Close the active tab before deleting it"); return }
+        AlertDialog.Builder(this).setTitle("Delete " + relative + "?")
+            .setMessage("Remove this file from the current workspace?")
+            .setPositiveButton("Delete") { _, _ ->
+                if (selected.delete()) {
+                    openTabs.remove(relative)
+                    openTabBuffers.remove(relative)
+                    refreshTabs()
+                    refreshExplorerPanel()
+                    setStatus("Deleted " + relative)
+                } else setStatus("Could not delete file")
+            }.setNegativeButton("Cancel", null).show()
+    }
     private fun showProjectExplorer() {
         refreshExplorerPanel()
         if (::explorerPanel.isInitialized) {
@@ -700,20 +749,18 @@ class MainActivity : Activity() {
     }
 
     private fun saveDocument() {
-        val uri = currentUri
-        if (uri != null) {
-            writeToUri(uri)
-            writeProjectCopy(editor.text.toString())
-            return
+        try {
+            val content = editor.text.toString()
+            val saved = writeProjectCopy(content)
+            openTabBuffers[currentName] = content
+            currentUri?.let { writeToUri(it) }
+            refreshExplorerPanel()
+            setStatus("Saved " + saved.relativeTo(activeProject()).invariantSeparatorsPath)
+        } catch (error: Exception) {
+            setStatus("Save failed: " + (error.message ?: "unknown error"))
+            appendTerminal("Save failed: " + (error.message ?: "unknown error") + "\n")
         }
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "text/x-c++src"
-            putExtra(Intent.EXTRA_TITLE, safeFileName(currentName))
-        }
-        startActivityForResult(intent, chooseSave)
     }
-
     private fun writeToUri(uri: Uri) {
         try {
             contentResolver.openOutputStream(uri, "wt")?.use { output ->
@@ -755,7 +802,7 @@ class MainActivity : Activity() {
         } else buildSingleCppFile()
     }
 
-    private fun buildWithCmake(root: File) {
+    private fun buildWithCmake(root: File, runAfterBuild: Boolean = false) {
         val cmake = tools.cmake()
         if (cmake == null) {
             showTerminalMessage("CMake executable is missing. Import an Android-compatible cmake binary in Toolchain.\n")
@@ -789,6 +836,7 @@ class MainActivity : Activity() {
                     outputBinary = outputDirectory.walkTopDown()
                         .firstOrNull { it.isFile && it.canExecute() && !it.name.endsWith(".so") && !it.name.endsWith(".a") }
                     setStatus(if (built.exitCode == 0) "CMake build succeeded" else "CMake build failed (${built.exitCode})")
+                    if (built.exitCode == 0 && runAfterBuild) runBinary()
                 }
             } catch (error: Exception) {
                 mainHandler.post {
@@ -825,7 +873,7 @@ class MainActivity : Activity() {
                     appendTerminal("Native library: " + result.sharedLibrary.absolutePath + "\n")
                     appendTerminal("Installable APK: " + result.apk.absolutePath + "\n")
                     updateProblems(result.log)
-                    setStatus("Raylib APK built for " + result.abi + " — press Run to install")
+                    setStatus("Raylib APK exported. Use Install APK to install it; Run executes inside KIX.")
                 }
             } catch (error: Exception) {
                 val message = error.message ?: "Unknown Raylib build error"
@@ -838,50 +886,60 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun buildSingleCppFile() {
+    private fun buildSingleCppFile(runAfterBuild: Boolean = false) {
         problemsPanel.visibility = View.GONE
-        val source = writeProjectCopy(editor.text.toString())
-        val compiler = tools.compiler()
+        val source = try { writeProjectCopy(editor.text.toString()) } catch (error: Exception) {
+            showTerminalMessage("Could not save source: " + (error.message ?: "unknown error") + "\n")
+            return
+        }
+        val isC = source.extension.equals("c", ignoreCase = true)
+        if (source.extension.lowercase() !in setOf("c", "cc", "cpp", "cxx", "c++")) {
+            showTerminalMessage("Run supports C/C++ sources (.c, .cc, .cpp, .cxx, .c++).\n")
+            setStatus("Unsupported source type")
+            return
+        }
+        val compiler = if (isC) tools.cCompiler() else tools.compiler()
         if (compiler == null) {
-            showTerminalMessage("BUILD BLOCKED: clang++ is not installed. Import a device-compatible compiler and runtime libraries.\n")
-            setStatus("Compiler missing — install clang++")
+            val name = if (isC) "clang" else "clang++"
+            showTerminalMessage("Compiler missing: install " + name + " and its Android runtime in Toolchain.\n")
+            setStatus(name + " missing")
             return
         }
         toggleTerminal(true)
-        appendTerminal("\n$ clang++ ${source.name}\n")
-        setStatus("Building ${source.name}…")
+        appendTerminal("\n$ " + compiler.name + " " + source.name + "\n")
+        setStatus("Compiling " + source.name + "…")
         worker.execute {
             try {
-                val binary = File(tools.buildDirectory, source.nameWithoutExtension)
-                val target = if (android.os.Process.is64Bit()) "aarch64-linux-android23" else "armv7a-linux-androideabi23"
+                val binary = File(tools.buildDirectory, source.nameWithoutExtension + ".kix-run")
                 val command = arrayListOf(
-                    compiler.absolutePath, "--target=$target", "-std=c++20", "-O0", "-g",
-                    "-Wall", "-Wextra", source.absolutePath, "-o", binary.absolutePath
+                    compiler.absolutePath, "--target=" + tools.androidTarget(),
+                    if (isC) "-std=c17" else "-std=c++20", "-O0", "-g", "-Wall", "-Wextra",
+                    source.absolutePath, "-o", binary.absolutePath
                 )
-                val sysroot = File(filesDir, "toolchain/sysroot")
-                if (sysroot.isDirectory) command.add(1, "--sysroot=${sysroot.absolutePath}")
+                if (tools.sysrootDirectory.isDirectory) command.add(1, "--sysroot=" + tools.sysrootDirectory.absolutePath)
+                binary.delete()
                 val result = executeProcess(command, activeProject())
                 mainHandler.post {
                     appendTerminal(result.output)
                     updateProblems(result.output)
                     if (result.exitCode == 0 && binary.isFile) {
                         outputBinary = binary
-                        setStatus("Build succeeded: ${binary.name}")
-                        appendTerminal("Output: ${binary.absolutePath}\n")
+                        setStatus("Compiled: " + binary.name)
+                        appendTerminal("Executable: " + binary.absolutePath + "\n")
+                        if (runAfterBuild) runBinary()
                     } else {
                         outputBinary = null
-                        setStatus("Build failed (exit ${result.exitCode})")
+                        setStatus("Compile failed (exit " + result.exitCode + ")")
                     }
                 }
             } catch (error: Exception) {
                 mainHandler.post {
-                    setStatus("Build error: ${error.message}")
-                    appendTerminal("Build error: ${error.message}\n")
+                    setStatus("Compile error: " + (error.message ?: "unknown error"))
+                    appendTerminal("Compile error: " + (error.message ?: "unknown error") + "\n")
                 }
             }
         }
     }
-
     private data class ProcessResult(val exitCode: Int, val output: String)
 
     private fun executeProcess(command: List<String>, directory: File): ProcessResult {
@@ -898,19 +956,84 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun runBinary() {
-        val binary = outputBinary
-        if (binary != null && binary.extension.equals("apk", ignoreCase = true)) {
-            installRaylibGame(binary)
+    private fun runCurrentCode() {
+        val root = activeProject()
+        when {
+            File(root, "app/src/main/cpp/CMakeLists.txt").isFile -> runRaylibProject(root)
+            File(root, "CMakeLists.txt").isFile -> buildWithCmake(root, runAfterBuild = true)
+            else -> buildSingleCppFile(runAfterBuild = true)
+        }
+    }
+
+    private fun installBuiltApk() {
+        val apk = outputBinary
+        if (apk == null || !apk.isFile || !apk.extension.equals("apk", true)) {
+            showTerminalMessage("No APK has been exported. Use Build on a Raylib project first.\n")
+            setStatus("No exported APK")
             return
         }
+        installRaylibGame(apk)
+    }
+
+    private fun runRaylibProject(root: File) {
+        val abi = tools.androidAbi()
+        val sdk = tools.raylibDirectory
+        if (!File(sdk, "include/raylib.h").isFile || !File(sdk, abi + "/libraylib.a").isFile ||
+            !File(sdk, "native_app_glue/android_native_app_glue.c").isFile) {
+            showTerminalMessage("Raylib SDK for " + abi + " is missing. Import the complete Raylib SDK ZIP.\n")
+            setStatus("Raylib SDK missing")
+            return
+        }
+        if (tools.compiler() == null || !tools.sysrootDirectory.isDirectory) {
+            showTerminalMessage("Install the complete Android Clang toolchain and sysroot first.\n")
+            setStatus("Clang toolchain missing")
+            return
+        }
+        try { writeProjectCopy(editor.text.toString()) } catch (error: Exception) {
+            showTerminalMessage("Cannot save Raylib source: " + (error.message ?: "unknown error") + "\n")
+            return
+        }
+        outputBinary = null
+        toggleTerminal(true)
+        appendTerminal("\n$ Run Raylib native module (" + abi + ") — no APK packaging\n")
+        setStatus("Compiling Raylib game…")
+        worker.execute {
+            try {
+                val result = RaylibNativeRunner(tools).build(root)
+                mainHandler.post {
+                    appendTerminal(result.log)
+                    appendTerminal("Game module: " + result.library.absolutePath + "\n")
+                    updateProblems(result.log)
+                    val intent = Intent(this, android.app.NativeActivity::class.java)
+                        .putExtra("kix.game_library", result.library.absolutePath)
+                        .putExtra("kix.cxx_runtime", result.cxxRuntime.absolutePath)
+                    try {
+                        startActivity(intent)
+                        setStatus("Running Raylib " + result.abi + " game")
+                    } catch (error: Exception) {
+                        appendTerminal("Raylib launch failed: " + (error.message ?: "unknown error") + "\n")
+                        setStatus("Raylib launch failed")
+                    }
+                }
+            } catch (error: Exception) {
+                val message = error.message ?: "Unknown Raylib build error"
+                mainHandler.post {
+                    appendTerminal("Raylib Run failed: " + message + "\n")
+                    updateProblems(message)
+                    setStatus("Raylib Run failed")
+                }
+            }
+        }
+    }
+    private fun runBinary() {
+        val binary = outputBinary
         if (binary == null || !binary.exists()) {
             showTerminalMessage("No executable output. Build the current source first.\n")
             setStatus("Nothing to run")
             return
         }
         if (binary.extension == "so" || binary.extension == "a" || binary.extension == "apk") {
-            showTerminalMessage("This output is a native library or APK, not a console executable.\n")
+            showTerminalMessage("This output is a native library or APK, not a console executable. Use Install APK only for exported packages.\n")
             setStatus("Output cannot run as a console program")
             return
         }

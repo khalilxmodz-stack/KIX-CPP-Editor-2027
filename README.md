@@ -79,3 +79,20 @@ APK installation is deliberately user-confirmed by Android. KIX does not silentl
 ## License
 
 The application source is released under the MIT License. Third-party tools and libraries retain their own licenses. Raylib 6.2 is distributed under its upstream zlib/libpng license.
+
+
+## Run versus APK export
+
+- **Run** compiles the active C/C++ source and executes it directly; it never packages, signs, or installs an APK.
+- Standalone C and C++ programs run as native console processes in the integrated terminal.
+- CMake projects are configured, built, and launched from Run.
+- Raylib projects compile into a native game module and open through KIX's NativeActivity runner. The same execution path supports Raylib 2D and 3D without creating an APK.
+- **Build** remains a separate APK-export action for Raylib projects. **Install APK** is a separate action for a package explicitly exported by Build.
+- Run requires an Android-compatible Clang toolchain and sysroot. Raylib also requires the matching Raylib SDK, NativeActivity glue, and libc++ runtime. Code using unavailable libraries or desktop-only APIs still needs compatible dependencies or porting.
+
+## Explorer and editor
+
+- Automatic code completion has been removed. Syntax highlighting, smart brackets, and indentation remain.
+- The **Tab** toolbar key inserts indentation; hardware Tab and Shift+Tab remain supported.
+- Explorer has collapsible directories, source file markers, file/folder creation, and file deletion actions.
+- Tabs preserve unsaved buffers when switching and can be closed individually. At least one tab remains open.
