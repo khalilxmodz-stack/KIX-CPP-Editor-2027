@@ -234,7 +234,7 @@ class MainActivity : Activity() {
             setSingleLine(true)
             textSize = 12f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.WHITE)
+            setTextColor(uiColor(Color.rgb(221, 229, 240)))
             setHintTextColor(Color.GRAY)
             hint = "Enter shell command…"
             setBackgroundColor(uiColor(Color.rgb(31, 39, 52)))
@@ -487,6 +487,8 @@ class MainActivity : Activity() {
                 Color.rgb(144, 157, 179) -> Color.rgb(88, 102, 125)
                 Color.rgb(224, 235, 249) -> Color.rgb(29, 50, 75)
                 Color.rgb(44, 60, 82) -> Color.rgb(41, 62, 93)
+                Color.rgb(221, 229, 240) -> Color.rgb(35, 51, 73)
+                Color.rgb(104, 117, 137) -> Color.rgb(105, 119, 142)
                 else -> color
             }
         }
