@@ -133,7 +133,7 @@ class MainActivity : Activity() {
         }
         toolbar.addView(toolButton("New File") { createNewFile() })
         toolbar.addView(toolButton("New Folder") { createNewFolder() })
-        toolbar.addView(toolButton("Open") { openDocument() })
+        toolbar.addView(toolButton("Open") { showWorkspaceFilePicker() })
         toolbar.addView(toolButton("Save") { saveDocument() })
         toolbar.addView(toolButton("Settings") { showSettings() })
         toolbar.addView(toolButton("Build") { buildCurrentProject() })
@@ -653,8 +653,12 @@ class MainActivity : Activity() {
                     setStatus("Invalid project path")
                     return@setPositiveButton
                 }
+                if (file.exists()) {
+                    setStatus("File already exists. Use Open to select it.")
+                    return@setPositiveButton
+                }
                 file.parentFile?.mkdirs()
-                if (!file.exists()) file.writeText("", Charsets.UTF_8)
+                file.writeText("", Charsets.UTF_8)
                 currentUri = null
                 currentName = name
                 fileLabel.text = name
@@ -731,6 +735,53 @@ class MainActivity : Activity() {
                 destination.outputStream().use { output -> input.copyTo(output) }
             }
         }
+    }
+
+    private fun showWorkspaceFilePicker(directory: File = activeProject()) {
+        val root = activeProject().canonicalFile
+        val current = try {
+            directory.canonicalFile
+        } catch (_: Exception) {
+            setStatus("Cannot open this workspace folder")
+            return
+        }
+        if (current.path != root.path && !current.path.startsWith(root.path + File.separator)) {
+            setStatus("Folder is outside the active workspace")
+            return
+        }
+
+        val ignored = setOf(".git", ".gradle", ".idea", ".kix-build", "build", ".cxx")
+        val children = current.listFiles()
+            ?.filter { it.name != ".DS_Store" && !(it.isDirectory && it.name in ignored) }
+            ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+            ?: emptyList()
+        val entries = mutableListOf<File>()
+        val labels = mutableListOf<String>()
+        if (current != root) {
+            current.parentFile?.let {
+                entries.add(it)
+                labels.add("↑  ..")
+            }
+        }
+        children.forEach { child ->
+            entries.add(child)
+            labels.add((if (child.isDirectory) "▸  " else "•  ") + child.name)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (current == root) "Workspace" else current.name)
+            .setNeutralButton("From device") { _, _ -> openDocument() }
+            .setNegativeButton("Close", null)
+        if (entries.isEmpty()) {
+            dialog.setMessage("This folder is empty.")
+        } else {
+            dialog.setItems(labels.toTypedArray()) { _, which ->
+                val selected = entries[which]
+                if (selected.isDirectory) showWorkspaceFilePicker(selected)
+                else openProjectFile(selected)
+            }
+        }
+        dialog.show()
     }
 
     private fun openDocument() {
