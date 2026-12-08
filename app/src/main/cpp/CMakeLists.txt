@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(kix_engine LANGUAGES CXX)
+add_library(kix_engine SHARED native_engine.cpp)
+target_compile_features(kix_engine PRIVATE cxx_std_17)
+target_compile_options(kix_engine PRIVATE -Wall -Wextra -Wpedantic)
