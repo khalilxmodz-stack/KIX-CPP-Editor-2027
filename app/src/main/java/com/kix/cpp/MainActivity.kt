@@ -341,7 +341,22 @@ class MainActivity : Activity() {
         return cleaned.ifBlank { "main.cpp" }
     }
 
-    private fun editorFile(): File = File(activeProject(), safeFileName(currentName))
+    private fun editorFile(): File {
+        val root = activeProject().canonicalFile
+        val relativePath = currentName.replace('\\\\', '/')
+        require(
+            relativePath.isNotBlank() &&
+            !relativePath.startsWith("/") &&
+            relativePath.split('/').none { it.isBlank() || it == ".." }
+        ) { "Invalid project-relative file path" }
+
+        val selected = File(root, relativePath).canonicalFile
+        require(selected.path.startsWith(root.path + File.separator)) {
+            "Editor file is outside the active project"
+        }
+        selected.parentFile?.mkdirs()
+        return selected
+    }
     private fun editorFileUri(): String = editorFile().toURI().toString()
 
     private fun writeProjectCopy(content: String): File {
@@ -448,11 +463,24 @@ class MainActivity : Activity() {
     private fun createRaylibProject(is3D: Boolean) {
         val projectName = if (is3D) "Raylib3DStarter" else "Raylib2DStarter"
         val root = File(tools.projectDirectory, projectName)
-        val sourceAsset = if (is3D) "templates/raylib-android/main-3d.cpp" else "templates/raylib-android/main-2d.cpp"
-        if (!root.exists()) {
-            copyAssetsRecursively("templates/raylib-android", root)
-        }
         val source = File(root, "app/src/main/cpp/main.cpp")
+        if (source.isFile) {
+            if (
+                File(tools.raylibDirectory, "include/raylib.h").isFile &&
+                !File(root, "raylib-sdk/include/raylib.h").isFile
+            ) {
+                copyDirectory(tools.raylibDirectory, File(root, "raylib-sdk"))
+            }
+            projectRoot = root
+            currentUri = null
+            currentName = "app/src/main/cpp/main.cpp"
+            fileLabel.text = "$projectName/$currentName"
+            openProjectFile(source)
+            return
+        }
+
+        copyAssetsRecursively("templates/raylib-android", root)
+        val sourceAsset = if (is3D) "templates/raylib-android/main-3d.cpp" else "templates/raylib-android/main-2d.cpp"
         source.parentFile?.mkdirs()
         assets.open(sourceAsset).use { input ->
             source.outputStream().use { output -> input.copyTo(output) }
