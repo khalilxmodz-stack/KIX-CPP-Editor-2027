@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val highlighter = SyntaxHighlighter()
+    private var projectRoot: File? = null
     private var currentUri: Uri? = null
     private var currentName = "main.cpp"
     private var outputBinary: File? = null
@@ -45,11 +46,17 @@ class MainActivity : Activity() {
     private var suppressChanges = false
     private var completionRunnable: Runnable? = null
     private var highlightRunnable: Runnable? = null
+    private var pendingToolName = ""
 
     private val chooseOpen = 1001
     private val chooseSave = 1002
     private val chooseCompiler = 1003
     private val chooseClangd = 1004
+    private val chooseCmake = 1005
+    private val chooseNinja = 1006
+    private val chooseGdb = 1007
+    private val chooseRaylibSdk = 1008
+    private val chooseToolchainBundle = 1009
 
     companion object {
         init { System.loadLibrary("kix_engine") }
@@ -60,17 +67,18 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tools = ToolchainManager(this)
+        projectRoot = File(tools.projectDirectory, "Workspace").apply { mkdirs() }
         window.statusBarColor = Color.rgb(16, 20, 29)
         window.navigationBarColor = Color.rgb(16, 20, 29)
         buildInterface()
         setEditorText(
-            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
+            "#include <iostream>\\n\\nint main() {\\n    std::cout << \\"Hello from KIX C++ Editor!\\\\n\\";\\n    return 0;\\n}\\n"
         )
         status.text = tools.summary()
-        appendTerminal("KIX C++ Editor 0.1.0\n")
-        appendTerminal(nativeEngineInfo() + "\n")
-        appendTerminal("Projects: " + tools.projectDirectory.absolutePath + "\n")
-        appendTerminal("Install Android-compatible clang++ and clangd from Toolchain to enable them.\n")
+        appendTerminal("KIX C++ Editor 0.2.0\\n")
+        appendTerminal(nativeEngineInfo() + "\\n")
+        appendTerminal("Workspace: " + activeProject().absolutePath + "\\n")
+        appendTerminal("Auto indentation, smart brackets and Tab indentation are enabled.\\n")
         startClangdIfAvailable()
     }
 
@@ -85,15 +93,14 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(12), dp(8))
             setBackgroundColor(Color.rgb(20, 27, 39))
         }
-        val title = TextView(this).apply {
+        header.addView(TextView(this).apply {
             text = "KIX C++ Editor"
             setTextColor(Color.rgb(235, 242, 252))
             textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
-        }
-        header.addView(title, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
         header.addView(TextView(this).apply {
-            text = "0.1"
+            text = "0.2"
             textSize = 12f
             setTextColor(Color.rgb(105, 172, 255))
         })
@@ -107,10 +114,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(8), dp(7), dp(8), dp(7))
         }
+        toolbar.addView(toolButton("Files") { showProjectExplorer() })
+        toolbar.addView(toolButton("New") { createNewFile() })
         toolbar.addView(toolButton("Open") { openDocument() })
         toolbar.addView(toolButton("Save") { saveDocument() })
-        toolbar.addView(toolButton("Build") { buildCpp() })
+        toolbar.addView(toolButton("Build") { buildCurrentProject() })
         toolbar.addView(toolButton("Run") { runBinary() })
+        toolbar.addView(toolButton("Debug") { debugBinary() })
         toolbar.addView(toolButton("Complete") { showCompletions(true) })
         toolbar.addView(toolButton("Terminal") { toggleTerminal() })
         toolbar.addView(toolButton("Toolchain") { showToolchainMenu() })
@@ -164,7 +174,7 @@ class MainActivity : Activity() {
             setPadding(dp(10), dp(6), dp(10), dp(8))
         }
         terminalPanel.addView(TextView(this).apply {
-            text = "TERMINAL  ·  project directory"
+            text = "TERMINAL · project directory"
             textSize = 11f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.rgb(102, 174, 255))
@@ -184,7 +194,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         terminalInput = EditText(this).apply {
-            singleLine = true
+            setSingleLine(true)
             textSize = 12f
             typeface = Typeface.MONOSPACE
             setTextColor(Color.WHITE)
@@ -234,6 +244,12 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
+    private fun activeProject(): File =
+        projectRoot ?: File(tools.projectDirectory, "Workspace").apply {
+            mkdirs()
+            projectRoot = this
+        }
+
     private fun setEditorText(value: String) {
         suppressChanges = true
         editor.setText(value)
@@ -251,8 +267,19 @@ class MainActivity : Activity() {
     }
 
     private fun updateLineNumbers() {
-        val lineCount = editor.text.toString().count { it == '\n' } + 1
-        gutter.text = (1..lineCount).joinToString("\n")
+        val count = editor.text.toString().count { it == '\\n' } + 1
+        gutter.text = (1..count).joinToString("\\n")
+    }
+
+    private fun currentPrefix(): String {
+        val cursor = editor.selectionStart.coerceAtLeast(0)
+        var start = cursor
+        while (start > 0) {
+            val char = editor.text[start - 1]
+            if (!char.isLetterOrDigit() && char != '_') break
+            start--
+        }
+        return editor.text.substring(start, cursor)
     }
 
     private fun scheduleLanguageServerChange() {
@@ -269,26 +296,11 @@ class MainActivity : Activity() {
             val cursor = editor.selectionStart
             if (cursor <= 0) return@Runnable
             val prefix = currentPrefix()
-            if (prefix.length >= 2 || editor.text[cursor - 1] == '.') {
-                showCompletions(false)
-            } else {
-                editor.dismissSuggestions()
-            }
+            if (prefix.length >= 2 || editor.text[cursor - 1] == '.') showCompletions(false)
+            else editor.dismissSuggestions()
         }
         completionRunnable = task
         mainHandler.postDelayed(task, 180)
-    }
-
-    private fun currentPrefix(): String {
-        val cursor = editor.selectionStart.coerceAtLeast(0)
-        var start = cursor
-        val text = editor.text
-        while (start > 0) {
-            val char = text[start - 1]
-            if (!char.isLetterOrDigit() && char != '_') break
-            start--
-        }
-        return text.substring(start, cursor)
     }
 
     private fun showCompletions(manual: Boolean) {
@@ -301,12 +313,11 @@ class MainActivity : Activity() {
         }
         val cursor = editor.selectionStart.coerceAtLeast(0)
         val beforeCursor = editor.text.substring(0, cursor)
-        val line = beforeCursor.count { it == '\n' }
-        val character = beforeCursor.substringAfterLast('\n').length
-        client.complete(editorFileUri(), line, character) { remote ->
+        val line = beforeCursor.count { it == '\\n' }
+        val column = beforeCursor.substringAfterLast('\\n').length
+        client.complete(editorFileUri(), line, column) { remote ->
             mainHandler.post {
-                val merged = (remote + local).distinct().take(35)
-                editor.showSuggestions(merged) { applyCompletion(it) }
+                editor.showSuggestions((remote + local).distinct().take(35)) { applyCompletion(it) }
             }
         }
         if (local.isNotEmpty()) editor.showSuggestions(local) { applyCompletion(it) }
@@ -325,12 +336,152 @@ class MainActivity : Activity() {
         editor.requestFocus()
     }
 
-    private fun editorFileUri(): String =
-        File(tools.projectDirectory, safeFileName(currentName)).toURI().toString()
-
     private fun safeFileName(name: String): String {
         val cleaned = name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9_.-]"), "_")
         return cleaned.ifBlank { "main.cpp" }
+    }
+
+    private fun editorFile(): File = File(activeProject(), safeFileName(currentName))
+    private fun editorFileUri(): String = editorFile().toURI().toString()
+
+    private fun writeProjectCopy(content: String): File {
+        val file = editorFile()
+        file.parentFile?.mkdirs()
+        file.writeText(content, Charsets.UTF_8)
+        return file
+    }
+
+    private fun openProjectFile(file: File) {
+        try {
+            val root = activeProject().canonicalFile
+            val selected = file.canonicalFile
+            require(selected.path.startsWith(root.path + File.separator)) { "File is outside the active project" }
+            val content = selected.readText(Charsets.UTF_8)
+            currentUri = null
+            currentName = selected.relativeTo(root).invariantSeparatorsPath
+            fileLabel.text = currentName
+            setEditorText(content)
+            startClangdIfAvailable()
+            setStatus("Opened $currentName")
+        } catch (error: Exception) {
+            setStatus("Open failed: ${error.message}")
+        }
+    }
+
+    private fun showProjectExplorer() {
+        val root = activeProject()
+        val files = root.walkTopDown()
+            .filter { it.isFile }
+            .filter { !it.invariantSeparatorsPath.contains("/.kix-build/") }
+            .filter { it.name != ".DS_Store" }
+            .sortedBy { it.relativeTo(root).invariantSeparatorsPath.lowercase() }
+            .take(300)
+            .toList()
+        val labels = files.map { it.relativeTo(root).invariantSeparatorsPath }.toTypedArray()
+        if (files.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Project Explorer")
+                .setMessage("This project has no files yet.")
+                .setPositiveButton("New file") { _, _ -> createNewFile() }
+                .setNeutralButton("Raylib 2D") { _, _ -> createRaylibProject(false) }
+                .setNegativeButton("Close", null)
+                .show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Project Explorer · ${root.name}")
+            .setItems(labels) { _, which -> openProjectFile(files[which]) }
+            .setNeutralButton("New file") { _, _ -> createNewFile() }
+            .setPositiveButton("Raylib 2D") { _, _ -> createRaylibProject(false) }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun createNewFile() {
+        val input = EditText(this).apply {
+            hint = "main.cpp"
+            setSingleLine(true)
+            setText("main.cpp")
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Create source file")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank() || name.contains("..") || name.startsWith("/") ||
+                    name.contains('\\') || name.contains(':')) {
+                    setStatus("Invalid file name")
+                    return@setPositiveButton
+                }
+                val file = File(activeProject(), name)
+                if (!file.canonicalPath.startsWith(activeProject().canonicalPath + File.separator)) {
+                    setStatus("Invalid project path")
+                    return@setPositiveButton
+                }
+                file.parentFile?.mkdirs()
+                if (!file.exists()) file.writeText("", Charsets.UTF_8)
+                currentUri = null
+                currentName = name
+                fileLabel.text = name
+                setEditorText("")
+                startClangdIfAvailable()
+                setStatus("Created $name")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun copyAssetsRecursively(assetPath: String, destination: File) {
+        val children = assets.list(assetPath) ?: emptyArray()
+        if (children.isNotEmpty()) {
+            destination.mkdirs()
+            children.forEach { child -> copyAssetsRecursively("$assetPath/$child", File(destination, child)) }
+        } else {
+            destination.parentFile?.mkdirs()
+            assets.open(assetPath).use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+    }
+
+    private fun createRaylibProject(is3D: Boolean) {
+        val projectName = if (is3D) "Raylib3DStarter" else "Raylib2DStarter"
+        val root = File(tools.projectDirectory, projectName)
+        val sourceAsset = if (is3D) "templates/raylib-android/main-3d.cpp" else "templates/raylib-android/main-2d.cpp"
+        if (!root.exists()) {
+            copyAssetsRecursively("templates/raylib-android", root)
+        }
+        val source = File(root, "app/src/main/cpp/main.cpp")
+        source.parentFile?.mkdirs()
+        assets.open(sourceAsset).use { input ->
+            source.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (File(tools.raylibDirectory, "include/raylib.h").isFile) {
+            copyDirectory(tools.raylibDirectory, File(root, "raylib-sdk"))
+            setStatus("Raylib SDK copied into $projectName")
+        } else {
+            appendTerminal("Raylib SDK not installed. Import the SDK ZIP in Toolchain to compile this project.\\n")
+            setStatus("$projectName created — Raylib SDK missing")
+        }
+        projectRoot = root
+        currentUri = null
+        currentName = "app/src/main/cpp/main.cpp"
+        fileLabel.text = "$projectName/$currentName"
+        setEditorText(source.readText(Charsets.UTF_8))
+        startClangdIfAvailable()
+    }
+
+    private fun copyDirectory(source: File, destination: File) {
+        if (source.isDirectory) {
+            destination.mkdirs()
+            source.listFiles()?.forEach { child -> copyDirectory(child, File(destination, child.name)) }
+        } else {
+            destination.parentFile?.mkdirs()
+            source.inputStream().use { input ->
+                destination.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
     }
 
     private fun openDocument() {
@@ -345,12 +496,13 @@ class MainActivity : Activity() {
         val uri = currentUri
         if (uri != null) {
             writeToUri(uri)
+            writeProjectCopy(editor.text.toString())
             return
         }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "text/x-c++src"
-            putExtra(Intent.EXTRA_TITLE, currentName)
+            putExtra(Intent.EXTRA_TITLE, safeFileName(currentName))
         }
         startActivityForResult(intent, chooseSave)
     }
@@ -363,7 +515,7 @@ class MainActivity : Activity() {
             setStatus("Saved $currentName")
         } catch (error: Exception) {
             setStatus("Save failed: ${error.message}")
-            appendTerminal("Save failed: ${error.message}\n")
+            appendTerminal("Save failed: ${error.message}\\n")
         }
     }
 
@@ -387,24 +539,83 @@ class MainActivity : Activity() {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 
-    private fun writeProjectCopy(content: String): File {
-        val file = File(tools.projectDirectory, safeFileName(currentName))
-        file.writeText(content, Charsets.UTF_8)
-        return file
+    private fun buildCurrentProject() {
+        val root = activeProject()
+        if (File(root, "CMakeLists.txt").isFile) {
+            buildWithCmake(root)
+        } else if (File(root, "app/src/main/cpp/CMakeLists.txt").isFile) {
+            buildRaylibAndroidProject(root)
+        } else buildSingleCppFile()
     }
 
-    private fun buildCpp() {
+    private fun buildWithCmake(root: File) {
+        val cmake = tools.cmake()
+        if (cmake == null) {
+            showTerminalMessage("CMake executable is missing. Import an Android-compatible cmake binary in Toolchain.\\n")
+            setStatus("CMake missing")
+            return
+        }
+        toggleTerminal(true)
+        val outputDirectory = File(root, ".kix-build")
+        val configure = mutableListOf(
+            cmake.absolutePath, "-S", root.absolutePath, "-B", outputDirectory.absolutePath,
+            "-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"
+        )
+        if (tools.ninja() != null) configure.addAll(1, listOf("-G", "Ninja"))
+        setStatus("Configuring CMake project…")
+        worker.execute {
+            try {
+                val config = executeProcess(configure, root)
+                mainHandler.post { appendTerminal(config.output) }
+                if (config.exitCode != 0) {
+                    mainHandler.post { setStatus("CMake configure failed (${config.exitCode})") }
+                    return@execute
+                }
+                mainHandler.post { startClangdIfAvailable() }
+                val built = executeProcess(
+                    listOf(cmake.absolutePath, "--build", outputDirectory.absolutePath, "--config", "Debug"),
+                    root
+                )
+                mainHandler.post {
+                    appendTerminal(built.output)
+                    outputBinary = outputDirectory.walkTopDown()
+                        .firstOrNull { it.isFile && it.canExecute() && !it.name.endsWith(".so") && !it.name.endsWith(".a") }
+                    setStatus(if (built.exitCode == 0) "CMake build succeeded" else "CMake build failed (${built.exitCode})")
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    appendTerminal("CMake error: ${error.message}\\n")
+                    setStatus("CMake failed")
+                }
+            }
+        }
+    }
+
+    private fun buildRaylibAndroidProject(root: File) {
+        val sdk = tools.raylibDirectory
+        if (!File(sdk, "include/raylib.h").isFile) {
+            showTerminalMessage("Raylib SDK is not imported. Open Toolchain → Import Raylib SDK first.\\n")
+            setStatus("Raylib SDK missing")
+            return
+        }
+        showTerminalMessage(
+            "Raylib Android NativeActivity project detected.\\n" +
+                "Its Gradle/CMake project files are ready and link the imported Raylib static library for both ARM ABIs.\\n" +
+                "This editor version prepares the project; packaging an arbitrary Android game APK is a separate build step.\\n"
+        )
+        setStatus("Raylib Android project prepared")
+    }
+
+    private fun buildSingleCppFile() {
         val source = writeProjectCopy(editor.text.toString())
         val compiler = tools.compiler()
         if (compiler == null) {
-            toggleTerminal(true)
-            appendTerminal("BUILD BLOCKED: clang++ is not installed.\n")
-            appendTerminal("Use Toolchain → Install clang++ and select an Android-compatible ELF executable.\n")
+            showTerminalMessage("BUILD BLOCKED: clang++ is not installed. Import a device-compatible compiler and runtime libraries.\\n")
             setStatus("Compiler missing — install clang++")
             return
         }
         toggleTerminal(true)
-        appendTerminal("\n$ clang++ ${source.name}\n")
+        appendTerminal("\\n$ clang++ ${source.name}\\n")
         setStatus("Building ${source.name}…")
         worker.execute {
             try {
@@ -416,63 +627,110 @@ class MainActivity : Activity() {
                 )
                 val sysroot = File(filesDir, "toolchain/sysroot")
                 if (sysroot.isDirectory) command.add(1, "--sysroot=${sysroot.absolutePath}")
-                val process = ProcessBuilder(command)
-                    .directory(tools.projectDirectory)
-                    .redirectErrorStream(true)
-                    .apply { environment().putAll(tools.environment()) }
-                    .start()
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
+                val result = executeProcess(command, activeProject())
                 mainHandler.post {
-                    appendTerminal(output.ifBlank {
-                        if (exitCode == 0) "Build completed.\n" else "Compiler returned no output.\n"
-                    })
-                    if (exitCode == 0 && binary.isFile) {
+                    appendTerminal(result.output)
+                    if (result.exitCode == 0 && binary.isFile) {
                         outputBinary = binary
                         setStatus("Build succeeded: ${binary.name}")
-                        appendTerminal("Output: ${binary.absolutePath}\n")
+                        appendTerminal("Output: ${binary.absolutePath}\\n")
                     } else {
-                        setStatus("Build failed (exit $exitCode)")
                         outputBinary = null
+                        setStatus("Build failed (exit ${result.exitCode})")
                     }
                 }
             } catch (error: Exception) {
                 mainHandler.post {
                     setStatus("Build error: ${error.message}")
-                    appendTerminal("Build error: ${error.message}\n")
+                    appendTerminal("Build error: ${error.message}\\n")
                 }
             }
         }
     }
 
+    private data class ProcessResult(val exitCode: Int, val output: String)
+
+    private fun executeProcess(command: List<String>, directory: File): ProcessResult {
+        val process = ProcessBuilder(command)
+            .directory(directory)
+            .redirectErrorStream(true)
+            .apply { environment().putAll(tools.environment()) }
+            .start()
+        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val exitCode = process.waitFor()
+        return ProcessResult(
+            exitCode,
+            output.ifBlank { if (exitCode == 0) "Completed successfully.\\n" else "Process failed without output.\\n" }
+        )
+    }
+
     private fun runBinary() {
         val binary = outputBinary
         if (binary == null || !binary.exists()) {
-            toggleTerminal(true)
-            appendTerminal("No build output. Build the current file first.\n")
+            showTerminalMessage("No executable output. Build the current source first.\\n")
             setStatus("Nothing to run")
             return
         }
+        if (binary.extension == "so" || binary.extension == "a" || binary.extension == "apk") {
+            showTerminalMessage("This output is a native library or APK, not a console executable.\\n")
+            setStatus("Output cannot run as a console program")
+            return
+        }
         toggleTerminal(true)
-        appendTerminal("\n$ ${binary.name}\n")
+        appendTerminal("\\n$ ${binary.name}\\n")
         worker.execute {
             try {
                 binary.setExecutable(true, true)
-                val process = ProcessBuilder(binary.absolutePath)
-                    .directory(tools.projectDirectory)
-                    .redirectErrorStream(true)
-                    .apply { environment().putAll(tools.environment()) }
-                    .start()
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
+                val result = executeProcess(listOf(binary.absolutePath), activeProject())
                 mainHandler.post {
-                    appendTerminal(output + "\n[process exited: $exitCode]\n")
-                    setStatus("Program finished (exit $exitCode)")
+                    appendTerminal(result.output + "\\n[process exited: ${result.exitCode}]\\n")
+                    setStatus("Program finished (exit ${result.exitCode})")
                 }
             } catch (error: Exception) {
                 mainHandler.post {
-                    appendTerminal("Run error: ${error.message}\n")
+                    appendTerminal("Run error: ${error.message}\\n")
                     setStatus("Could not run program")
+                }
+            }
+        }
+    }
+
+    private fun debugBinary() {
+        val binary = outputBinary
+        val gdb = tools.debugger()
+        if (gdb == null) {
+            showTerminalMessage("GDB is not installed. Import a device-compatible gdb executable and its runtime libraries in Toolchain.\\n")
+            setStatus("GDB missing")
+            return
+        }
+        if (binary == null || !binary.exists() || binary.extension == "so" || binary.extension == "a") {
+            showTerminalMessage("Build a console executable with debug symbols before starting GDB.\\n")
+            setStatus("No debug executable")
+            return
+        }
+        val command = listOf(
+            gdb.absolutePath, "--batch", "-q",
+            "-ex", "set pagination off",
+            "-ex", "break main",
+            "-ex", "run",
+            "-ex", "bt",
+            "-ex", "continue",
+            "--args", binary.absolutePath
+        )
+        toggleTerminal(true)
+        appendTerminal("\\n$ gdb ${binary.name}\\n")
+        setStatus("Running GDB session…")
+        worker.execute {
+            try {
+                val result = executeProcess(command, activeProject())
+                mainHandler.post {
+                    appendTerminal(result.output)
+                    setStatus(if (result.exitCode == 0) "GDB session finished" else "GDB exited (${result.exitCode})")
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    appendTerminal("GDB error: ${error.message}\\n")
+                    setStatus("GDB failed")
                 }
             }
         }
@@ -482,24 +740,23 @@ class MainActivity : Activity() {
         val command = terminalInput.text.toString().trim()
         if (command.isEmpty()) return
         terminalInput.text.clear()
-        appendTerminal("\n$ $command\n")
+        appendTerminal("\\n$ $command\\n")
         worker.execute {
             try {
-                val process = ProcessBuilder("/system/bin/sh", "-c", command)
-                    .directory(tools.projectDirectory)
-                    .redirectErrorStream(true)
-                    .apply { environment().putAll(tools.environment()) }
-                    .start()
-                val output = process.inputStream.bufferedReader().use { it.readText() }
-                val exitCode = process.waitFor()
+                val result = executeProcess(listOf("/system/bin/sh", "-c", command), activeProject())
                 mainHandler.post {
-                    appendTerminal(output + if (output.endsWith("\n") || output.isEmpty()) "" else "\n")
-                    appendTerminal("[exit $exitCode]\n")
+                    appendTerminal(result.output)
+                    appendTerminal("[exit ${result.exitCode}]\\n")
                 }
             } catch (error: Exception) {
-                mainHandler.post { appendTerminal("Terminal error: ${error.message}\n") }
+                mainHandler.post { appendTerminal("Terminal error: ${error.message}\\n") }
             }
         }
+    }
+
+    private fun showTerminalMessage(message: String) {
+        toggleTerminal(true)
+        appendTerminal(message)
     }
 
     private fun toggleTerminal(forceShow: Boolean? = null) {
@@ -510,33 +767,75 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun appendTerminal(text: String) {
+    private fun appendTerminal(message: String) {
         if (!::terminalOutput.isInitialized) return
-        terminalOutput.append(text)
+        terminalOutput.append(message)
         terminalOutput.post {
-            val scrollParent = terminalOutput.parent
-            if (scrollParent is ScrollView) scrollParent.fullScroll(View.FOCUS_DOWN)
+            val parent = terminalOutput.parent
+            if (parent is ScrollView) parent.fullScroll(View.FOCUS_DOWN)
         }
     }
 
     private fun showToolchainMenu() {
+        val items = arrayOf(
+            "Import clang++ executable",
+            "Import clangd language server",
+            "Import CMake executable",
+            "Import Ninja executable",
+            "Import GDB debugger",
+            "Import Raylib SDK ZIP",
+            "Create Raylib 2D starter",
+            "Create Raylib 3D starter",
+            "Import complete Clang/Clangd + C++ toolchain ZIP"
+        )
         AlertDialog.Builder(this)
-            .setTitle("Install native tools")
-            .setItems(arrayOf("Install clang++ compiler", "Install clangd language server")) { _, which ->
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
+            .setTitle("Toolchain · ${tools.summary()}")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> chooseToolFile("clang++", chooseCompiler)
+                    1 -> chooseToolFile("clangd", chooseClangd)
+                    2 -> chooseToolFile("cmake", chooseCmake)
+                    3 -> chooseToolFile("ninja", chooseNinja)
+                    4 -> chooseToolFile("gdb", chooseGdb)
+                    5 -> chooseRaylibSdkArchive()
+                    6 -> createRaylibProject(false)
+                    7 -> createRaylibProject(true)
+                    8 -> chooseToolchainBundleArchive()
                 }
-                startActivityForResult(intent, if (which == 0) chooseCompiler else chooseClangd)
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun chooseToolFile(name: String, requestCode: Int) {
+        pendingToolName = name
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(intent, requestCode)
+    }
+
+    private fun chooseRaylibSdkArchive() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+        }
+        startActivityForResult(intent, chooseRaylibSdk)
+    }
+
+    private fun chooseToolchainBundleArchive() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/zip"
+        }
+        startActivityForResult(intent, chooseToolchainBundle)
     }
 
     private fun startClangdIfAvailable() {
         val executable = tools.clangd() ?: return
         clangdClient?.close()
-        val client = ClangdClient(executable, tools.projectDirectory) { message ->
+        val client = ClangdClient(executable, activeProject()) { message ->
             mainHandler.post { setStatus(message) }
         }
         if (client.start()) {
@@ -555,6 +854,45 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
+
+        if (requestCode == chooseToolchainBundle) {
+            clangdClient?.close()
+            worker.execute {
+                try {
+                    val installed = tools.importToolchainBundle(uri)
+                    mainHandler.post {
+                        appendTerminal("Clang/Clangd toolchain imported into ${installed.absolutePath}\\n")
+                        setStatus(tools.summary())
+                        startClangdIfAvailable()
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        appendTerminal("Toolchain import failed: ${error.message}\\n")
+                        setStatus("Toolchain import failed")
+                    }
+                }
+            }
+            return
+        }
+
+        if (requestCode == chooseRaylibSdk) {
+            worker.execute {
+                try {
+                    val installed = tools.importRaylibSdk(uri)
+                    mainHandler.post {
+                        appendTerminal("Raylib SDK imported into ${installed.absolutePath}\\n")
+                        setStatus(tools.summary())
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        appendTerminal("Raylib SDK import failed: ${error.message}\\n")
+                        setStatus("Raylib SDK import failed")
+                    }
+                }
+            }
+            return
+        }
+
         when (requestCode) {
             chooseOpen -> openUri(uri)
             chooseSave -> {
@@ -562,20 +900,21 @@ class MainActivity : Activity() {
                 currentName = queryDisplayName(uri) ?: currentName
                 fileLabel.text = currentName
                 writeToUri(uri)
+                writeProjectCopy(editor.text.toString())
             }
-            chooseCompiler, chooseClangd -> {
-                val name = if (requestCode == chooseCompiler) "clang++" else "clangd"
+            chooseCompiler, chooseClangd, chooseCmake, chooseNinja, chooseGdb -> {
+                val name = pendingToolName
                 worker.execute {
                     try {
-                        val installed = tools.installFromUri(uri, name)
+                        val installed = tools.installToolFromUri(uri, name)
                         mainHandler.post {
-                            appendTerminal("Installed ${installed.name} (${installed.length()} bytes)\n")
+                            appendTerminal("Installed ${installed.name} (${installed.length()} bytes)\\n")
                             setStatus(tools.summary())
                             if (name == "clangd") startClangdIfAvailable()
                         }
                     } catch (error: Exception) {
                         mainHandler.post {
-                            appendTerminal("Tool installation failed: ${error.message}\n")
+                            appendTerminal("Tool installation failed: ${error.message}\\n")
                             setStatus("Tool installation failed")
                         }
                     }
