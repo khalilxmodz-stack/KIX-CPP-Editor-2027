@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var problemsPanel: LinearLayout
     private lateinit var problemsOutput: TextView
     private val openTabs = mutableListOf<String>()
+    private val openTabBuffers = mutableMapOf<String, String>()
     private val installGameCode = 1010
     private var pendingGameInstall: File? = null
 
@@ -212,6 +213,7 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (suppressChanges || s == null) return
+                openTabBuffers[currentName] = s.toString()
                 scheduleHighlight()
                 updateLineNumbers()
                 scheduleLanguageServerChange()
@@ -341,19 +343,57 @@ class MainActivity : Activity() {
     private fun refreshTabs() {
         if (!::tabsStrip.isInitialized) return
         tabsStrip.removeAllViews()
-        openTabs.forEach { tab ->
+        openTabs.toList().forEach { tab ->
             val active = tab == currentName
-            tabsStrip.addView(TextView(this).apply {
+            val tabView = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(if (active) Color.rgb(39, 47, 62) else Color.TRANSPARENT)
+            }
+            tabView.addView(TextView(this).apply {
                 text = (if (active) "● " else "  ") + tab.substringAfterLast("/")
                 textSize = 11f
                 setTextColor(if (active) Color.rgb(229, 239, 254) else Color.rgb(144, 157, 179))
-                setBackgroundColor(if (active) Color.rgb(39, 47, 62) else Color.TRANSPARENT)
-                setPadding(dp(13), dp(8), dp(13), dp(8))
-                setOnClickListener {
-                    val file = File(activeProject(), tab)
-                    if (file.isFile) openProjectFile(file)
-                }
+                setPadding(dp(11), dp(8), dp(5), dp(8))
+                setOnClickListener { activateTab(tab) }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            tabView.addView(TextView(this).apply {
+                text = "×"
+                textSize = 17f
+                setTextColor(Color.rgb(144, 157, 179))
+                setPadding(dp(5), dp(5), dp(10), dp(5))
+                setOnClickListener { closeTab(tab) }
             })
+            val params = LinearLayout.LayoutParams(-2, -1)
+            params.marginEnd = dp(3)
+            tabsStrip.addView(tabView, params)
+        }
+    }
+
+    private fun activateTab(tab: String) {
+        if (tab == currentName) return
+        val buffer = openTabBuffers[tab]
+        if (buffer != null) {
+            currentUri = null
+            currentName = tab
+            fileLabel.text = tab
+            setEditorText(buffer)
+            refreshTabs()
+            refreshExplorerPanel()
+            startClangdIfAvailable()
+            return
+        }
+        val file = File(activeProject(), tab)
+        if (file.isFile) openProjectFile(file)
+    }
+
+    private fun closeTab(tab: String) {
+        openTabs.remove(tab)
+        openTabBuffers.remove(tab)
+        if (tab == currentName && openTabs.isNotEmpty()) {
+            activateTab(openTabs.last())
+        } else {
+            refreshTabs()
         }
     }
 
@@ -405,6 +445,7 @@ class MainActivity : Activity() {
         editor.setText(value)
         editor.setSelection(editor.text.length)
         suppressChanges = false
+        openTabBuffers[currentName] = value
         highlighter.apply(editor.text)
         updateLineNumbers()
         if (!openTabs.contains(currentName)) openTabs.add(currentName)
@@ -524,9 +565,10 @@ class MainActivity : Activity() {
             val root = activeProject().canonicalFile
             val selected = file.canonicalFile
             require(selected.path.startsWith(root.path + File.separator)) { "File is outside the active project" }
-            val content = selected.readText(Charsets.UTF_8)
+            val relativeName = selected.relativeTo(root).invariantSeparatorsPath
+            val content = openTabBuffers[relativeName] ?: selected.readText(Charsets.UTF_8)
             currentUri = null
-            currentName = selected.relativeTo(root).invariantSeparatorsPath
+            currentName = relativeName
             fileLabel.text = currentName
             if (!openTabs.contains(currentName)) openTabs.add(currentName)
             refreshTabs()
@@ -1020,6 +1062,7 @@ class MainActivity : Activity() {
             false -> View.GONE
             null -> if (terminalPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
+        if (terminalPanel.visibility == View.VISIBLE) problemsPanel.visibility = View.GONE
     }
 
     private fun appendTerminal(message: String) {
