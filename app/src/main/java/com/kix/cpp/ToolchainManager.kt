@@ -126,6 +126,10 @@ class ToolchainManager(private val context: Context) {
         val temporary = File(destination.parentFile, destination.name + ".partial")
         try {
             val response = connection.responseCode
+            if (response == HttpURLConnection.HTTP_NOT_FOUND) {
+                val packageName = if (url.contains("kix-clang-")) "The automatic Clang toolchain archive" else "The requested development archive"
+                throw IllegalStateException(packageName + " is not published at its GitHub download URL yet (HTTP 404). The server was reached successfully; this is not an Internet connection failure.")
+            }
             if (response != HttpURLConnection.HTTP_OK) {
                 throw IllegalStateException("Download server returned HTTP " + response)
             }

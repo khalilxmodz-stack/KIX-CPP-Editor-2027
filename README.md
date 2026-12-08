@@ -5,12 +5,10 @@ KIX C++ Editor is a free, native Android C++ development environment by Khalil X
 ## Editor features
 
 - Native Android app with a Kotlin interface and C++ JNI engine.
-- Dark, VS Code-inspired workspace with Explorer sidebar, file tabs, line-number gutter, toolbar and status bar.
 - Integrated Terminal with a command input.
 - Problems panel for compiler and CMake errors/warnings.
 - C++ syntax highlighting, auto indentation, matching brackets/quotes, Tab and Shift+Tab indentation.
 - Android Storage Access Framework file open/save.
-- Project Explorer and multiple source tabs.
 - Local C++ completion and optional Clangd Language Server Protocol integration.
 - CMake build integration with optional Ninja.
 - Basic batch GDB launch for imported device-native debuggers.
@@ -92,7 +90,6 @@ The application source is released under the MIT License. Third-party tools and 
 
 - Automatic code completion has been removed. Syntax highlighting, smart brackets, and indentation remain.
 - The **Tab** toolbar key inserts indentation; hardware Tab and Shift+Tab remain supported.
-- Explorer has collapsible directories, source file markers, file/folder creation, and file deletion actions.
 - Tabs preserve unsaved buffers when switching and can be closed individually. At least one tab remains open.
 
 
@@ -103,3 +100,6 @@ Run and Build offer automatic setup when compiler files or Raylib SDK files are 
 The initial compiler download is large and requires Internet. Installed files are reused locally on later runs. If KIX is reinstalled or its private app data is cleared, it may need to download them again.
 
 The header has a persistent **▶ RUN** button. The Explorer divider can be dragged left or right; the selected width is saved.
+
+- Minimal editor workspace without a permanent file-manager sidebar; use the top Open, New File and New Folder controls.
+- Editor settings include a persistent code-font size and Dark, Midnight, Blue and Light themes.

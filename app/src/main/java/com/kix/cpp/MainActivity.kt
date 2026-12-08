@@ -19,11 +19,11 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.app.ProgressDialog
-import android.view.MotionEvent
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import java.io.File
 import java.util.concurrent.Executors
@@ -37,19 +37,11 @@ class MainActivity : Activity() {
     private lateinit var terminalOutput: TextView
     private lateinit var terminalInput: EditText
     private lateinit var fileLabel: TextView
-    private lateinit var explorerPanel: LinearLayout
-    private lateinit var explorerDivider: View
-    private var explorerWidthDp = 136
-    private var explorerDragStartX = 0f
-    private var explorerDragStartWidth = 136
-    private lateinit var explorerItems: LinearLayout
     private lateinit var tabsStrip: LinearLayout
     private lateinit var problemsPanel: LinearLayout
     private lateinit var problemsOutput: TextView
     private val openTabs = mutableListOf<String>()
     private val openTabBuffers = mutableMapOf<String, String>()
-    private val expandedExplorerFolders = mutableSetOf<String>("")
-    private var explorerRowCount = 0
     private val installGameCode = 1010
     private var pendingGameInstall: File? = null
 
@@ -65,6 +57,8 @@ class MainActivity : Activity() {
     private var suppressChanges = false
     private var highlightRunnable: Runnable? = null
     private var pendingToolName = ""
+    private var selectedTheme = "Dark"
+    private var editorFontSizeSp = 14f
 
     private val chooseOpen = 1001
     private val chooseSave = 1002
@@ -85,9 +79,13 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tools = ToolchainManager(this)
+        val uiPreferences = getSharedPreferences("kix-editor-ui", MODE_PRIVATE)
+        selectedTheme = uiPreferences.getString("editor_theme", "Dark") ?: "Dark"
+        if (selectedTheme !in setOf("Dark", "Midnight", "Blue", "Light")) selectedTheme = "Dark"
+        editorFontSizeSp = uiPreferences.getFloat("editor_font_size_sp", 14f).coerceIn(10f, 30f)
         projectRoot = File(tools.projectDirectory, "Workspace").apply { mkdirs() }
-        window.statusBarColor = Color.rgb(16, 20, 29)
-        window.navigationBarColor = Color.rgb(16, 20, 29)
+        window.statusBarColor = uiColor(Color.rgb(16, 20, 29))
+        window.navigationBarColor = uiColor(Color.rgb(16, 20, 29))
         buildInterface()
         setEditorText(
             "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
@@ -103,40 +101,41 @@ class MainActivity : Activity() {
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(15, 19, 27))
+            setBackgroundColor(uiColor(Color.rgb(15, 19, 27)))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.rgb(24, 29, 39))
+            setBackgroundColor(uiColor(Color.rgb(24, 29, 39)))
         }
         header.addView(TextView(this).apply {
             text = "KIX  /  C++"
-            setTextColor(Color.rgb(231, 239, 250))
+            setTextColor(uiColor(Color.rgb(231, 239, 250)))
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         header.addView(toolButton("▶ RUN") { runCurrentCode() }.apply {
             textSize = 12f
             setTextColor(Color.WHITE)
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(27, 112, 190)))
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(uiColor(Color.rgb(27, 112, 190))))
             contentDescription = "Compile and run the current project"
         })
         root.addView(header)
 
         val toolbarScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setBackgroundColor(Color.rgb(31, 37, 49))
+            setBackgroundColor(uiColor(Color.rgb(31, 37, 49)))
         }
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(7), dp(5), dp(7), dp(5))
         }
-        toolbar.addView(toolButton("Explorer") { showProjectExplorer() })
-        toolbar.addView(toolButton("New") { createNewFile() })
+        toolbar.addView(toolButton("New File") { createNewFile() })
+        toolbar.addView(toolButton("New Folder") { createNewFolder() })
         toolbar.addView(toolButton("Open") { openDocument() })
         toolbar.addView(toolButton("Save") { saveDocument() })
+        toolbar.addView(toolButton("Settings") { showSettings() })
         toolbar.addView(toolButton("Build") { buildCurrentProject() })
         toolbar.addView(toolButton("Tab") { editor.insertTab() })
         toolbar.addView(toolButton("Install APK") { installBuiltApk() })
@@ -149,7 +148,7 @@ class MainActivity : Activity() {
 
         val tabsScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setBackgroundColor(Color.rgb(21, 26, 36))
+            setBackgroundColor(uiColor(Color.rgb(21, 26, 36)))
         }
         tabsStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -161,98 +160,35 @@ class MainActivity : Activity() {
         fileLabel = TextView(this).apply {
             text = currentName
             textSize = 11f
-            setTextColor(Color.rgb(151, 166, 188))
+            setTextColor(uiColor(Color.rgb(151, 166, 188)))
             setPadding(dp(12), dp(6), dp(10), dp(6))
-            setBackgroundColor(Color.rgb(18, 23, 32))
+            setBackgroundColor(uiColor(Color.rgb(18, 23, 32)))
         }
         root.addView(fileLabel)
 
         val workspace = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.rgb(15, 19, 27))
+            setBackgroundColor(uiColor(uiColor(Color.rgb(15, 19, 27))))
         }
-        explorerPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(24, 29, 39))
-            setPadding(dp(7), dp(8), dp(6), dp(8))
-        }
-        explorerPanel.addView(TextView(this).apply {
-            text = "EXPLORER"
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(142, 158, 180))
-            setPadding(dp(4), dp(4), 0, dp(10))
-        })
-        explorerPanel.addView(TextView(this).apply {
-            text = activeProject().name.uppercase()
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(206, 218, 235))
-            setPadding(dp(4), dp(5), 0, dp(5))
-        })
-        val explorerScroll = ScrollView(this)
-        explorerItems = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        explorerScroll.addView(explorerItems)
-        explorerPanel.addView(explorerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val explorerActions = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        explorerActions.addView(toolButton("+ File") { createNewFile() })
-        explorerActions.addView(toolButton("+ Folder") { createNewFolder() })
-        explorerPanel.addView(explorerActions)
-        explorerWidthDp = getSharedPreferences("kix-editor-ui", MODE_PRIVATE)
-            .getInt("explorer_width_dp", 136).coerceIn(88, 280)
-        workspace.addView(explorerPanel, LinearLayout.LayoutParams(dp(explorerWidthDp), -1))
-        explorerDivider = View(this).apply {
-            setBackgroundColor(Color.rgb(47, 61, 80))
-            contentDescription = "Drag left or right to resize the file explorer"
-            setOnTouchListener { _, event ->
-                when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        explorerDragStartX = event.rawX
-                        explorerDragStartWidth = explorerWidthDp
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val delta = ((event.rawX - explorerDragStartX) / resources.displayMetrics.density).toInt()
-                        val newWidth = (explorerDragStartWidth + delta).coerceIn(88, 280)
-                        if (newWidth != explorerWidthDp) {
-                            explorerWidthDp = newWidth
-                            explorerPanel.layoutParams = explorerPanel.layoutParams.apply {
-                                width = dp(explorerWidthDp)
-                            }
-                        }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        getSharedPreferences("kix-editor-ui", MODE_PRIVATE)
-                            .edit().putInt("explorer_width_dp", explorerWidthDp).apply()
-                        true
-                    }
-                    else -> true
-                }
-            }
-        }
-        workspace.addView(explorerDivider, LinearLayout.LayoutParams(dp(14), -1))
 
         val editorArea = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.rgb(15, 19, 27))
+            setBackgroundColor(uiColor(Color.rgb(15, 19, 27)))
         }
         gutter = TextView(this).apply {
             text = "1"
-            textSize = 13f
+            textSize = editorFontSizeSp
             typeface = Typeface.MONOSPACE
             gravity = Gravity.TOP or Gravity.END
-            setTextColor(Color.rgb(91, 105, 129))
+            setTextColor(uiColor(Color.rgb(91, 105, 129)))
             setPadding(dp(8), dp(12), dp(8), dp(24))
-            setBackgroundColor(Color.rgb(19, 24, 34))
+            setBackgroundColor(uiColor(Color.rgb(19, 24, 34)))
         }
         editorArea.addView(gutter, LinearLayout.LayoutParams(dp(38), -1))
         editor = CodeEditor(this)
+        editor.textSize = editorFontSizeSp
+        editor.setTextColor(uiColor(uiColor(Color.rgb(221, 229, 240))))
+        editor.setHintTextColor(uiColor(uiColor(Color.rgb(104, 117, 137))))
         editor.hint = "Start writing C++…"
         editor.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -272,20 +208,20 @@ class MainActivity : Activity() {
         terminalPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setBackgroundColor(Color.rgb(18, 23, 32))
+            setBackgroundColor(uiColor(Color.rgb(18, 23, 32)))
             setPadding(dp(10), dp(6), dp(10), dp(8))
         }
         terminalPanel.addView(TextView(this).apply {
             text = "TERMINAL  ·  PROJECT DIRECTORY"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(111, 179, 255))
+            setTextColor(uiColor(Color.rgb(111, 179, 255)))
         })
         val terminalScroll = ScrollView(this)
         terminalOutput = TextView(this).apply {
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.rgb(190, 201, 219))
+            setTextColor(uiColor(Color.rgb(190, 201, 219)))
             setPadding(0, dp(6), 0, dp(6))
         }
         terminalScroll.addView(terminalOutput)
@@ -301,7 +237,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             hint = "Enter shell command…"
-            setBackgroundColor(Color.rgb(31, 39, 52))
+            setBackgroundColor(uiColor(Color.rgb(31, 39, 52)))
             setPadding(dp(8), 0, dp(8), 0)
             imeOptions = EditorInfo.IME_ACTION_SEND
             setOnEditorActionListener { _, actionId, _ ->
@@ -319,20 +255,20 @@ class MainActivity : Activity() {
         problemsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setBackgroundColor(Color.rgb(18, 23, 32))
+            setBackgroundColor(uiColor(Color.rgb(18, 23, 32)))
             setPadding(dp(10), dp(6), dp(10), dp(8))
         }
         problemsPanel.addView(TextView(this).apply {
             text = "PROBLEMS"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(235, 174, 95))
+            setTextColor(uiColor(Color.rgb(235, 174, 95)))
         })
         problemsOutput = TextView(this).apply {
             text = "No problems detected."
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.rgb(190, 201, 219))
+            setTextColor(uiColor(Color.rgb(190, 201, 219)))
             setPadding(0, dp(7), 0, 0)
         }
         problemsPanel.addView(ScrollView(this).apply {
@@ -342,94 +278,13 @@ class MainActivity : Activity() {
 
         status = TextView(this).apply {
             textSize = 10f
-            setTextColor(Color.rgb(228, 237, 250))
+            setTextColor(uiColor(Color.rgb(228, 237, 250)))
             setPadding(dp(12), dp(7), dp(8), dp(7))
-            setBackgroundColor(Color.rgb(43, 91, 145))
+            setBackgroundColor(uiColor(Color.rgb(43, 91, 145)))
         }
         root.addView(status)
         setContentView(root)
         refreshTabs()
-        refreshExplorerPanel()
-    }
-
-    private fun refreshExplorerPanel() {
-        if (!::explorerItems.isInitialized) return
-        explorerItems.removeAllViews()
-        explorerRowCount = 0
-        val root = activeProject().canonicalFile
-        renderExplorerDirectory(root, root, 0)
-        if (explorerRowCount == 0) {
-            explorerItems.addView(TextView(this).apply {
-                text = "  Empty workspace"
-                textSize = 11f
-                setTextColor(Color.rgb(121, 137, 160))
-                setPadding(dp(5), dp(10), dp(3), dp(8))
-            })
-        }
-    }
-
-    private fun renderExplorerDirectory(directory: File, root: File, depth: Int) {
-        if (depth > 12 || explorerRowCount >= 350) return
-        val ignored = setOf(".git", ".gradle", ".idea", ".kix-build", "build", ".cxx")
-        val children = directory.listFiles()
-            ?.filter { it.name != ".DS_Store" && !(it.isDirectory && it.name in ignored) }
-            ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
-            ?: return
-        children.forEach { child ->
-            if (explorerRowCount >= 350) return
-            val relative = child.relativeTo(root).invariantSeparatorsPath
-            val folder = child.isDirectory
-            val expanded = relative in expandedExplorerFolders
-            val symbol = if (folder) {
-                if (expanded) "▾" else "▸"
-            } else when (child.extension.lowercase()) {
-                "c", "cc", "cpp", "cxx", "h", "hh", "hpp" -> "C"
-                "cmake", "txt" -> "≡"
-                "md" -> "M"
-                "png", "jpg", "jpeg" -> "▧"
-                else -> "·"
-            }
-            explorerItems.addView(TextView(this).apply {
-                text = "  ".repeat(depth) + symbol + " " + child.name
-                textSize = 11f
-                maxLines = 1
-                setTextColor(when {
-                    relative == currentName -> Color.rgb(137, 191, 255)
-                    folder -> Color.rgb(212, 179, 126)
-                    else -> Color.rgb(183, 194, 212)
-                })
-                setPadding(dp(4), dp(7), dp(3), dp(7))
-                setOnClickListener {
-                    if (folder) {
-                        if (expanded) expandedExplorerFolders.remove(relative)
-                        else expandedExplorerFolders.add(relative)
-                        refreshExplorerPanel()
-                    } else openProjectFile(child)
-                }
-                setOnLongClickListener {
-                    if (folder) {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle(child.name)
-                            .setItems(arrayOf("Create file here", "Create folder here")) { _, which ->
-                                if (which == 0) createNewFileIn(relative) else createNewFolderIn(relative)
-                            }
-                            .setNegativeButton("Cancel", null)
-                            .show()
-                    } else {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle(child.name)
-                            .setItems(arrayOf("Open", "Delete")) { _, which ->
-                                if (which == 0) openProjectFile(child) else deleteProjectFile(child)
-                            }
-                            .setNegativeButton("Cancel", null)
-                            .show()
-                    }
-                    true
-                }
-            })
-            explorerRowCount++
-            if (folder && expanded) renderExplorerDirectory(child, root, depth + 1)
-        }
     }
 
     private fun refreshTabs() {
@@ -440,19 +295,19 @@ class MainActivity : Activity() {
             val tabView = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundColor(if (active) Color.rgb(39, 47, 62) else Color.TRANSPARENT)
+                setBackgroundColor(if (active) uiColor(Color.rgb(39, 47, 62)) else Color.TRANSPARENT)
             }
             tabView.addView(TextView(this).apply {
                 text = (if (active) "● " else "  ") + tab.substringAfterLast("/")
                 textSize = 11f
-                setTextColor(if (active) Color.rgb(229, 239, 254) else Color.rgb(144, 157, 179))
+                setTextColor(if (active) uiColor(Color.rgb(229, 239, 254)) else uiColor(Color.rgb(144, 157, 179)))
                 setPadding(dp(11), dp(8), dp(5), dp(8))
                 setOnClickListener { activateTab(tab) }
             }, LinearLayout.LayoutParams(0, -2, 1f))
             tabView.addView(TextView(this).apply {
                 text = "×"
                 textSize = 17f
-                setTextColor(Color.rgb(144, 157, 179))
+                setTextColor(uiColor(Color.rgb(144, 157, 179)))
                 setPadding(dp(5), dp(5), dp(10), dp(5))
                 setOnClickListener { closeTab(tab) }
             })
@@ -471,7 +326,6 @@ class MainActivity : Activity() {
             fileLabel.text = tab
             setEditorText(buffer)
             refreshTabs()
-            refreshExplorerPanel()
             startClangdIfAvailable()
             return
         }
@@ -516,8 +370,8 @@ class MainActivity : Activity() {
             text = label
             textSize = 11f
             isAllCaps = false
-            setTextColor(Color.rgb(224, 235, 249))
-            setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(44, 60, 82)))
+            setTextColor(uiColor(Color.rgb(224, 235, 249)))
+            setBackgroundTintList(android.content.res.ColorStateList.valueOf(uiColor(Color.rgb(44, 60, 82))))
             setPadding(dp(9), 0, dp(9), 0)
             minHeight = dp(40)
             minimumHeight = dp(40)
@@ -526,6 +380,132 @@ class MainActivity : Activity() {
             params.marginEnd = dp(6)
             layoutParams = params
         }
+
+    private fun showSettings() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(12), dp(22), dp(4))
+        }
+        val fontLabel = TextView(this).apply {
+            text = "Code text size: ${editorFontSizeSp.toInt()} sp"
+            textSize = 14f
+            setTextColor(uiColor(uiColor(Color.rgb(231, 239, 250))))
+        }
+        content.addView(fontLabel)
+        val fontSeek = SeekBar(this).apply {
+            max = 20
+            progress = (editorFontSizeSp.toInt() - 10).coerceIn(0, 20)
+        }
+        fontSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                editorFontSizeSp = (10 + progress).toFloat()
+                editor.textSize = editorFontSizeSp
+                gutter.textSize = editorFontSizeSp
+                fontLabel.text = "Code text size: ${editorFontSizeSp.toInt()} sp"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                getSharedPreferences("kix-editor-ui", MODE_PRIVATE).edit()
+                    .putFloat("editor_font_size_sp", editorFontSizeSp).apply()
+            }
+        })
+        content.addView(fontSeek, LinearLayout.LayoutParams(-1, dp(48)))
+        content.addView(toolButton("Theme: ${selectedTheme}") { showThemePicker() })
+        content.addView(TextView(this).apply {
+            text = "Changes are saved automatically."
+            textSize = 11f
+            setTextColor(uiColor(uiColor(Color.rgb(151, 166, 188))))
+            setPadding(0, dp(8), 0, 0)
+        })
+        AlertDialog.Builder(this)
+            .setTitle("Editor settings")
+            .setView(content)
+            .setPositiveButton("Done", null)
+            .show()
+    }
+
+    private fun showThemePicker() {
+        val themes = arrayOf("Dark", "Midnight", "Blue", "Light")
+        val selected = themes.indexOf(selectedTheme).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Choose theme")
+            .setSingleChoiceItems(themes, selected) { dialog, which ->
+                val source = editor.text.toString()
+                val cursor = editor.selectionStart.coerceIn(0, source.length)
+                selectedTheme = themes[which]
+                getSharedPreferences("kix-editor-ui", MODE_PRIVATE).edit()
+                    .putString("editor_theme", selectedTheme).apply()
+                dialog.dismiss()
+                rebuildInterface(source, cursor)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun rebuildInterface(source: String, cursor: Int) {
+        val terminalText = if (::terminalOutput.isInitialized) terminalOutput.text.toString() else ""
+        val statusText = if (::status.isInitialized) status.text.toString() else ""
+        val labelText = if (::fileLabel.isInitialized) fileLabel.text.toString() else currentName
+        buildInterface()
+        fileLabel.text = labelText
+        setEditorText(source)
+        editor.setSelection(cursor.coerceIn(0, editor.text.length))
+        terminalOutput.text = terminalText
+        status.text = statusText
+        startClangdIfAvailable()
+    }
+
+    private fun uiColor(color: Int): Int {
+        if (selectedTheme == "Dark") return color
+        if (selectedTheme == "Light") {
+            return when (color) {
+                uiColor(Color.rgb(16, 20, 29)) -> uiColor(Color.rgb(241, 245, 251))
+                uiColor(Color.rgb(15, 19, 27)) -> uiColor(Color.rgb(247, 249, 253))
+                uiColor(Color.rgb(24, 29, 39)) -> uiColor(Color.rgb(232, 238, 247))
+                uiColor(Color.rgb(27, 112, 190)) -> uiColor(Color.rgb(24, 105, 184))
+                uiColor(Color.rgb(31, 37, 49)) -> uiColor(Color.rgb(222, 230, 241))
+                uiColor(Color.rgb(21, 26, 36)) -> uiColor(Color.rgb(235, 240, 248))
+                uiColor(Color.rgb(151, 166, 188)) -> uiColor(Color.rgb(77, 92, 115))
+                uiColor(Color.rgb(18, 23, 32)) -> uiColor(Color.rgb(242, 245, 250))
+                uiColor(Color.rgb(142, 158, 180)) -> uiColor(Color.rgb(81, 96, 118))
+                uiColor(Color.rgb(206, 218, 235)) -> uiColor(Color.rgb(42, 58, 80))
+                uiColor(Color.rgb(47, 61, 80)) -> uiColor(Color.rgb(160, 177, 199))
+                uiColor(Color.rgb(91, 105, 129)) -> uiColor(Color.rgb(92, 107, 131))
+                uiColor(Color.rgb(19, 24, 34)) -> uiColor(Color.rgb(229, 235, 243))
+                uiColor(Color.rgb(111, 179, 255)) -> uiColor(Color.rgb(25, 103, 181))
+                uiColor(Color.rgb(190, 201, 219)) -> uiColor(Color.rgb(50, 64, 86))
+                uiColor(Color.rgb(31, 39, 52)) -> uiColor(Color.rgb(224, 231, 241))
+                uiColor(Color.rgb(235, 174, 95)) -> uiColor(Color.rgb(155, 91, 24))
+                uiColor(Color.rgb(228, 237, 250)) -> uiColor(Color.rgb(31, 49, 73))
+                uiColor(Color.rgb(43, 91, 145)) -> uiColor(Color.rgb(36, 105, 173))
+                uiColor(Color.rgb(121, 137, 160)) -> uiColor(Color.rgb(106, 120, 142))
+                uiColor(Color.rgb(137, 191, 255)) -> uiColor(Color.rgb(25, 103, 184))
+                uiColor(Color.rgb(212, 179, 126)) -> uiColor(Color.rgb(137, 91, 34))
+                uiColor(Color.rgb(183, 194, 212)) -> uiColor(Color.rgb(55, 69, 91))
+                uiColor(Color.rgb(39, 47, 62)) -> uiColor(Color.rgb(215, 225, 239))
+                uiColor(Color.rgb(229, 239, 254)) -> uiColor(Color.rgb(29, 50, 75))
+                uiColor(Color.rgb(144, 157, 179)) -> uiColor(Color.rgb(88, 102, 125))
+                uiColor(Color.rgb(224, 235, 249)) -> uiColor(Color.rgb(29, 50, 75))
+                uiColor(Color.rgb(44, 60, 82)) -> uiColor(Color.rgb(41, 62, 93))
+                else -> color
+            }
+        }
+        return when (color) {
+            uiColor(Color.rgb(16, 20, 29)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(5, 11, 22)) else uiColor(Color.rgb(7, 18, 34))
+            uiColor(Color.rgb(15, 19, 27)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(7, 12, 23)) else uiColor(Color.rgb(8, 20, 38))
+            uiColor(Color.rgb(24, 29, 39)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(14, 22, 37)) else uiColor(Color.rgb(13, 31, 55))
+            uiColor(Color.rgb(27, 112, 190)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(35, 115, 196)) else uiColor(Color.rgb(35, 137, 222))
+            uiColor(Color.rgb(31, 37, 49)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(16, 25, 42)) else uiColor(Color.rgb(17, 40, 70))
+            uiColor(Color.rgb(21, 26, 36)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(11, 18, 32)) else uiColor(Color.rgb(10, 25, 46))
+            uiColor(Color.rgb(18, 23, 32)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(10, 17, 30)) else uiColor(Color.rgb(9, 24, 44))
+            uiColor(Color.rgb(19, 24, 34)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(12, 20, 35)) else uiColor(Color.rgb(11, 28, 50))
+            uiColor(Color.rgb(39, 47, 62)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(22, 34, 55)) else uiColor(Color.rgb(22, 52, 88))
+            uiColor(Color.rgb(47, 61, 80)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(36, 53, 79)) else uiColor(Color.rgb(31, 73, 111))
+            uiColor(Color.rgb(43, 91, 145)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(24, 69, 117)) else uiColor(Color.rgb(22, 88, 151))
+            uiColor(Color.rgb(44, 60, 82)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(31, 51, 78)) else uiColor(Color.rgb(22, 60, 100))
+            else -> color
+        }
+    }
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
@@ -546,7 +526,6 @@ class MainActivity : Activity() {
         updateLineNumbers()
         if (!openTabs.contains(currentName)) openTabs.add(currentName)
         refreshTabs()
-        refreshExplorerPanel()
     }
 
     private fun scheduleHighlight() {
@@ -610,7 +589,6 @@ class MainActivity : Activity() {
             fileLabel.text = currentName
             if (!openTabs.contains(currentName)) openTabs.add(currentName)
             refreshTabs()
-            refreshExplorerPanel()
             setEditorText(content)
             startClangdIfAvailable()
             setStatus("Opened $currentName")
@@ -619,68 +597,36 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createNewFolder() = createNewFolderIn("")
-
-    private fun createNewFolderIn(parent: String) {
-        val input = EditText(this).apply { hint = "Folder name"; setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle(if (parent.isBlank()) "New folder" else "New folder in " + parent)
-            .setView(input).setPositiveButton("Create") { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isBlank() || name.startsWith("/") || name.split('/').any { it.isBlank() || it == ".." }) { setStatus("Invalid folder name"); return@setPositiveButton }
-                val relative = listOf(parent, name).filter { it.isNotBlank() }.joinToString("/")
-                val root = activeProject().canonicalFile
-                val folder = File(root, relative).canonicalFile
-                if (!folder.path.startsWith(root.path + File.separator)) { setStatus("Invalid folder path"); return@setPositiveButton }
-                if (!folder.exists() && !folder.mkdirs()) { setStatus("Could not create folder"); return@setPositiveButton }
-                expandedExplorerFolders.add(parent)
-                expandedExplorerFolders.add(relative)
-                refreshExplorerPanel()
-                setStatus("Created folder " + relative)
-            }.setNegativeButton("Cancel", null).show()
-    }
-
-    private fun createNewFileIn(parent: String) {
-        val input = EditText(this).apply { hint = "main.cpp"; setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle("New file in " + parent)
-            .setView(input).setPositiveButton("Create") { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isBlank() || name.startsWith("/") || name.split('/').any { it.isBlank() || it == ".." }) { setStatus("Invalid file name"); return@setPositiveButton }
-                val relative = listOf(parent, name).filter { it.isNotBlank() }.joinToString("/")
-                val root = activeProject().canonicalFile
-                val file = File(root, relative).canonicalFile
-                if (!file.path.startsWith(root.path + File.separator) || file.isDirectory) { setStatus("Invalid project file"); return@setPositiveButton }
-                file.parentFile?.mkdirs()
-                if (!file.exists()) file.writeText("", Charsets.UTF_8)
-                expandedExplorerFolders.add(parent)
-                openProjectFile(file)
-            }.setNegativeButton("Cancel", null).show()
-    }
-
-    private fun deleteProjectFile(file: File) {
-        val root = activeProject().canonicalFile
-        val selected = file.canonicalFile
-        if (!selected.path.startsWith(root.path + File.separator) || !selected.isFile) { setStatus("Cannot delete this file"); return }
-        val relative = selected.relativeTo(root).invariantSeparatorsPath
-        if (relative == currentName) { setStatus("Close the active tab before deleting it"); return }
-        AlertDialog.Builder(this).setTitle("Delete " + relative + "?")
-            .setMessage("Remove this file from the current workspace?")
-            .setPositiveButton("Delete") { _, _ ->
-                if (selected.delete()) {
-                    openTabs.remove(relative)
-                    openTabBuffers.remove(relative)
-                    refreshTabs()
-                    refreshExplorerPanel()
-                    setStatus("Deleted " + relative)
-                } else setStatus("Could not delete file")
-            }.setNegativeButton("Cancel", null).show()
-    }
-    private fun showProjectExplorer() {
-        refreshExplorerPanel()
-        if (::explorerPanel.isInitialized) {
-            val visibility = if (explorerPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            explorerPanel.visibility = visibility
-            explorerDivider.visibility = visibility
+    private fun createNewFolder() {
+        val input = EditText(this).apply {
+            hint = "Folder name"
+            setSingleLine(true)
         }
+        AlertDialog.Builder(this)
+            .setTitle("Create folder")
+            .setView(input)
+            .setPositiveButton("Create") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank() || name == "." || name == ".." ||
+                    name.contains('/') || name.contains('\\') || name.contains(':')) {
+                    setStatus("Invalid folder name")
+                    return@setPositiveButton
+                }
+                val root = activeProject().canonicalFile
+                val folder = File(root, name).canonicalFile
+                if (!folder.path.startsWith(root.path + File.separator)) {
+                    setStatus("Invalid project folder")
+                    return@setPositiveButton
+                }
+                if (folder.exists()) {
+                    setStatus("A file or folder with that name already exists")
+                    return@setPositiveButton
+                }
+                if (folder.mkdirs()) setStatus("Created folder " + name)
+                else setStatus("Could not create folder")
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun createNewFile() {
@@ -712,7 +658,6 @@ class MainActivity : Activity() {
                 fileLabel.text = name
                 if (!openTabs.contains(currentName)) openTabs.add(currentName)
                 refreshTabs()
-                refreshExplorerPanel()
                 setEditorText("")
                 startClangdIfAvailable()
                 setStatus("Created $name")
@@ -800,7 +745,6 @@ class MainActivity : Activity() {
             val saved = writeProjectCopy(content)
             openTabBuffers[currentName] = content
             currentUri?.let { writeToUri(it) }
-            refreshExplorerPanel()
             setStatus("Saved " + saved.relativeTo(activeProject()).invariantSeparatorsPath)
         } catch (error: Exception) {
             setStatus("Save failed: " + (error.message ?: "unknown error"))
@@ -1066,9 +1010,14 @@ class MainActivity : Activity() {
                             val message = error.message ?: "Unknown setup error"
                             appendTerminal("Automatic setup failed: " + message + "\n")
                             setStatus("Automatic toolchain setup failed")
+                            val advice = if (message.contains("HTTP 404")) {
+                                "GitHub was reached, but this development archive is not published at its download URL yet. This is not an Internet connection problem."
+                            } else {
+                                "Check your Internet connection and try again."
+                            }
                             AlertDialog.Builder(this)
                                 .setTitle("Could not install development tools")
-                                .setMessage(message + "\n\nCheck your Internet connection and try again.")
+                                .setMessage(message + "\n\n" + advice)
                                 .setPositiveButton("OK", null)
                                 .show()
                         }
