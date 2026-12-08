@@ -36,6 +36,24 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Compile the NativeActivity manifest asset
+        run: |
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          "$AAPT2" link \
+            --manifest tools/raylib-game-AndroidManifest.xml \
+            --min-sdk-version 23 \
+            --target-sdk-version 35 \
+            -I "$ANDROID_HOME/platforms/android-35/android.jar" \
+            -o "$RUNNER_TEMP/kix-raylib-manifest.apk"
+          mkdir -p app/src/main/assets/raylib
+          unzip -p "$RUNNER_TEMP/kix-raylib-manifest.apk" AndroidManifest.xml \
+            > app/src/main/assets/raylib/AndroidManifest.xml
+          test -s app/src/main/assets/raylib/AndroidManifest.xml
+          if unzip -l "$RUNNER_TEMP/kix-raylib-manifest.apk" | grep -q "resources.arsc"; then
+            unzip -p "$RUNNER_TEMP/kix-raylib-manifest.apk" resources.arsc \
+              > app/src/main/assets/raylib/resources.arsc
+          fi
+
       - name: Build APK
         run: gradle --no-daemon --stacktrace assembleDebug
       - name: Upload APK

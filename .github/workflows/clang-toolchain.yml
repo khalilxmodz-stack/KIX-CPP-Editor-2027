@@ -1,0 +1,36 @@
+name: Build KIX Clang and Clangd Toolchains
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/build-clang-toolchain.sh"
+      - ".github/workflows/clang-toolchain.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-toolchain:
+    name: Build LLVM for ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, arm]
+    steps:
+      - name: Checkout KIX
+        uses: actions/checkout@v4
+
+      - name: Build complete Android-native Clang/Clangd bundle
+        run: bash tools/build-clang-toolchain.sh "${{ matrix.arch }}"
+
+      - name: Upload ABI-specific toolchain
+        uses: actions/upload-artifact@v4
+        with:
+          name: KIX-Clang-${{ matrix.arch }}
+          path: dist/toolchains/kix-clang-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 30

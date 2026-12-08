@@ -7,9 +7,11 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -34,12 +36,13 @@ class MainActivity : Activity() {
     private lateinit var terminalInput: EditText
     private lateinit var fileLabel: TextView
     private lateinit var explorerPanel: LinearLayout
-    private lateinit var explorerList: LinearLayout
-    private lateinit var tabsBar: LinearLayout
+    private lateinit var explorerItems: LinearLayout
+    private lateinit var tabsStrip: LinearLayout
     private lateinit var problemsPanel: LinearLayout
     private lateinit var problemsOutput: TextView
-    private val openTabs = linkedMapOf<String, String>()
-    private val buildProblems = mutableListOf<String>()
+    private val openTabs = mutableListOf<String>()
+    private val installGameCode = 1010
+    private var pendingGameInstall: File? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -81,8 +84,6 @@ class MainActivity : Activity() {
         setEditorText(
             "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
         )
-        openTabs[currentName] = editor.text.toString()
-        renderTabs()
         status.text = tools.summary()
         appendTerminal("KIX C++ Editor 0.2.0\n")
         appendTerminal(nativeEngineInfo() + "\n")
@@ -94,34 +95,35 @@ class MainActivity : Activity() {
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(16, 20, 29))
+            setBackgroundColor(Color.rgb(15, 19, 27))
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(10), dp(12), dp(8))
-            setBackgroundColor(Color.rgb(20, 27, 39))
+            setPadding(dp(14), dp(8), dp(12), dp(8))
+            setBackgroundColor(Color.rgb(24, 29, 39))
         }
         header.addView(TextView(this).apply {
-            text = "KIX C++ Editor"
-            setTextColor(Color.rgb(235, 242, 252))
-            textSize = 18f
+            text = "KIX  /  C++"
+            setTextColor(Color.rgb(231, 239, 250))
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
         header.addView(TextView(this).apply {
-            text = "0.2"
-            textSize = 12f
-            setTextColor(Color.rgb(105, 172, 255))
+            text = "MOBILE IDE"
+            textSize = 10f
+            setTextColor(Color.rgb(103, 170, 250))
+            typeface = Typeface.DEFAULT_BOLD
         })
         root.addView(header)
 
         val toolbarScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setBackgroundColor(Color.rgb(25, 34, 48))
+            setBackgroundColor(Color.rgb(31, 37, 49))
         }
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(7), dp(8), dp(7))
+            setPadding(dp(7), dp(5), dp(7), dp(5))
         }
         toolbar.addView(toolButton("Explorer") { showProjectExplorer() })
         toolbar.addView(toolButton("New") { createNewFile() })
@@ -132,73 +134,77 @@ class MainActivity : Activity() {
         toolbar.addView(toolButton("Debug") { debugBinary() })
         toolbar.addView(toolButton("Complete") { showCompletions(true) })
         toolbar.addView(toolButton("Terminal") { toggleTerminal() })
-        toolbar.addView(toolButton("Problems") { toggleProblems() })
+        toolbar.addView(toolButton("Problems") { showProblems() })
         toolbar.addView(toolButton("Toolchain") { showToolchainMenu() })
         toolbarScroll.addView(toolbar)
         root.addView(toolbarScroll)
 
         val tabsScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
-            setBackgroundColor(Color.rgb(19, 26, 38))
+            setBackgroundColor(Color.rgb(21, 26, 36))
         }
-        tabsBar = LinearLayout(this).apply {
+        tabsStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(5), dp(3), dp(5), dp(3))
+            setPadding(dp(5), dp(4), dp(5), dp(4))
         }
-        tabsScroll.addView(tabsBar)
+        tabsScroll.addView(tabsStrip)
         root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(42)))
 
         fileLabel = TextView(this).apply {
             text = currentName
-            textSize = 12f
-            setTextColor(Color.rgb(145, 160, 181))
-            setPadding(dp(14), dp(8), dp(10), dp(8))
-            setBackgroundColor(Color.rgb(19, 26, 38))
+            textSize = 11f
+            setTextColor(Color.rgb(151, 166, 188))
+            setPadding(dp(12), dp(6), dp(10), dp(6))
+            setBackgroundColor(Color.rgb(18, 23, 32))
         }
         root.addView(fileLabel)
 
-        val editorArea = LinearLayout(this).apply {
+        val workspace = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.rgb(16, 20, 29))
+            setBackgroundColor(Color.rgb(15, 19, 27))
         }
         explorerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setBackgroundColor(Color.rgb(20, 27, 39))
-            setPadding(dp(6), dp(6), dp(6), dp(4))
+            setBackgroundColor(Color.rgb(24, 29, 39))
+            setPadding(dp(7), dp(8), dp(6), dp(8))
         }
-        val explorerHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        explorerHeader.addView(TextView(this).apply {
+        explorerPanel.addView(TextView(this).apply {
             text = "EXPLORER"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(124, 164, 213))
-        }, LinearLayout.LayoutParams(0, dp(34), 1f))
-        explorerHeader.addView(toolButton("+") { createNewFile() })
-        explorerPanel.addView(explorerHeader)
-        explorerList = LinearLayout(this).apply {
+            setTextColor(Color.rgb(142, 158, 180))
+            setPadding(dp(4), dp(4), 0, dp(10))
+        })
+        explorerPanel.addView(TextView(this).apply {
+            text = activeProject().name.uppercase()
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(206, 218, 235))
+            setPadding(dp(4), dp(5), 0, dp(5))
+        })
+        val explorerScroll = ScrollView(this)
+        explorerItems = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
-        val explorerScroll = ScrollView(this)
-        explorerScroll.addView(explorerList)
+        explorerScroll.addView(explorerItems)
         explorerPanel.addView(explorerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        editorArea.addView(explorerPanel, LinearLayout.LayoutParams(dp(154), -1))
+        explorerPanel.addView(toolButton("+ New file") { createNewFile() })
+        workspace.addView(explorerPanel, LinearLayout.LayoutParams(dp(136), -1))
 
+        val editorArea = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.rgb(15, 19, 27))
+        }
         gutter = TextView(this).apply {
             text = "1"
             textSize = 13f
             typeface = Typeface.MONOSPACE
             gravity = Gravity.TOP or Gravity.END
-            setTextColor(Color.rgb(83, 101, 126))
+            setTextColor(Color.rgb(91, 105, 129))
             setPadding(dp(8), dp(12), dp(8), dp(24))
-            setBackgroundColor(Color.rgb(18, 24, 35))
+            setBackgroundColor(Color.rgb(19, 24, 34))
         }
-        editorArea.addView(gutter, LinearLayout.LayoutParams(dp(42), -1))
-
+        editorArea.addView(gutter, LinearLayout.LayoutParams(dp(38), -1))
         editor = CodeEditor(this)
         editor.hint = "Start writing C++…"
         editor.addTextChangedListener(object : TextWatcher {
@@ -206,7 +212,6 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (suppressChanges || s == null) return
-                openTabs[currentName] = s.toString()
                 scheduleHighlight()
                 updateLineNumbers()
                 scheduleLanguageServerChange()
@@ -214,54 +219,30 @@ class MainActivity : Activity() {
             }
         })
         editorArea.addView(editor, LinearLayout.LayoutParams(0, -1, 1f))
-        root.addView(editorArea, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        problemsPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setBackgroundColor(Color.rgb(20, 27, 39))
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-        }
-        problemsPanel.addView(TextView(this).apply {
-            text = "PROBLEMS"
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(102, 174, 255))
-        })
-        problemsOutput = TextView(this).apply {
-            text = "No build diagnostics yet."
-            textSize = 11f
-            typeface = Typeface.MONOSPACE
-            setTextColor(Color.rgb(186, 199, 218))
-            setPadding(0, dp(5), 0, dp(5))
-        }
-        val problemsScroll = ScrollView(this)
-        problemsScroll.addView(problemsOutput)
-        problemsPanel.addView(problemsScroll, LinearLayout.LayoutParams(-1, dp(88)))
-        root.addView(problemsPanel, LinearLayout.LayoutParams(-1, dp(120)))
+        workspace.addView(editorArea, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(workspace, LinearLayout.LayoutParams(-1, 0, 1f))
 
         terminalPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setBackgroundColor(Color.rgb(12, 17, 25))
+            setBackgroundColor(Color.rgb(18, 23, 32))
             setPadding(dp(10), dp(6), dp(10), dp(8))
         }
         terminalPanel.addView(TextView(this).apply {
-            text = "TERMINAL · project directory"
-            textSize = 11f
+            text = "TERMINAL  ·  PROJECT DIRECTORY"
+            textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(102, 174, 255))
+            setTextColor(Color.rgb(111, 179, 255))
         })
         val terminalScroll = ScrollView(this)
         terminalOutput = TextView(this).apply {
             textSize = 11f
             typeface = Typeface.MONOSPACE
-            setTextColor(Color.rgb(186, 199, 218))
+            setTextColor(Color.rgb(190, 201, 219))
             setPadding(0, dp(6), 0, dp(6))
         }
         terminalScroll.addView(terminalOutput)
         terminalPanel.addView(terminalScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-
         val commandRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -273,7 +254,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             setHintTextColor(Color.GRAY)
             hint = "Enter shell command…"
-            setBackgroundColor(Color.rgb(28, 37, 51))
+            setBackgroundColor(Color.rgb(31, 39, 52))
             setPadding(dp(8), 0, dp(8), 0)
             imeOptions = EditorInfo.IME_ACTION_SEND
             setOnEditorActionListener { _, actionId, _ ->
@@ -283,19 +264,115 @@ class MainActivity : Activity() {
                 } else false
             }
         }
-        commandRow.addView(terminalInput, LinearLayout.LayoutParams(0, dp(42), 1f))
+        commandRow.addView(terminalInput, LinearLayout.LayoutParams(0, dp(40), 1f))
         commandRow.addView(toolButton("Send") { executeTerminalCommand() })
         terminalPanel.addView(commandRow)
-        root.addView(terminalPanel, LinearLayout.LayoutParams(-1, dp(190)))
+        root.addView(terminalPanel, LinearLayout.LayoutParams(-1, dp(176)))
+
+        problemsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.rgb(18, 23, 32))
+            setPadding(dp(10), dp(6), dp(10), dp(8))
+        }
+        problemsPanel.addView(TextView(this).apply {
+            text = "PROBLEMS"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(235, 174, 95))
+        })
+        problemsOutput = TextView(this).apply {
+            text = "No problems detected."
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.rgb(190, 201, 219))
+            setPadding(0, dp(7), 0, 0)
+        }
+        problemsPanel.addView(ScrollView(this).apply {
+            addView(problemsOutput)
+        }, LinearLayout.LayoutParams(-1, dp(105)))
+        root.addView(problemsPanel)
 
         status = TextView(this).apply {
             textSize = 10f
-            setTextColor(Color.rgb(150, 169, 195))
+            setTextColor(Color.rgb(228, 237, 250))
             setPadding(dp(12), dp(7), dp(8), dp(7))
-            setBackgroundColor(Color.rgb(23, 31, 44))
+            setBackgroundColor(Color.rgb(43, 91, 145))
         }
         root.addView(status)
         setContentView(root)
+        refreshTabs()
+        refreshExplorerPanel()
+    }
+
+    private fun refreshExplorerPanel() {
+        if (!::explorerItems.isInitialized) return
+        explorerItems.removeAllViews()
+        val root = activeProject()
+        val files = root.walkTopDown()
+            .filter { it.isFile }
+            .filter { !it.invariantSeparatorsPath.contains("/.kix-build/") }
+            .filter { !it.invariantSeparatorsPath.contains("/build/") }
+            .filter { it.name != ".DS_Store" }
+            .sortedBy { it.relativeTo(root).invariantSeparatorsPath.lowercase() }
+            .take(250)
+            .toList()
+        if (files.isEmpty()) {
+            explorerItems.addView(TextView(this).apply {
+                text = "  No files"
+                textSize = 11f
+                setTextColor(Color.rgb(121, 137, 160))
+            })
+            return
+        }
+        files.forEach { file ->
+            val relative = file.relativeTo(root).invariantSeparatorsPath
+            explorerItems.addView(TextView(this).apply {
+                text = (if (relative == currentName) "▸ " else "  ") + relative.substringAfterLast("/")
+                textSize = 11f
+                maxLines = 1
+                setTextColor(if (relative == currentName) Color.rgb(137, 191, 255) else Color.rgb(183, 194, 212))
+                setPadding(dp(4), dp(7), dp(2), dp(7))
+                setOnClickListener { openProjectFile(file) }
+            })
+        }
+    }
+
+    private fun refreshTabs() {
+        if (!::tabsStrip.isInitialized) return
+        tabsStrip.removeAllViews()
+        openTabs.forEach { tab ->
+            val active = tab == currentName
+            tabsStrip.addView(TextView(this).apply {
+                text = (if (active) "● " else "  ") + tab.substringAfterLast("/")
+                textSize = 11f
+                setTextColor(if (active) Color.rgb(229, 239, 254) else Color.rgb(144, 157, 179))
+                setBackgroundColor(if (active) Color.rgb(39, 47, 62) else Color.TRANSPARENT)
+                setPadding(dp(13), dp(8), dp(13), dp(8))
+                setOnClickListener {
+                    val file = File(activeProject(), tab)
+                    if (file.isFile) openProjectFile(file)
+                }
+            })
+        }
+    }
+
+    private fun showProblems() {
+        terminalPanel.visibility = View.GONE
+        problemsPanel.visibility = if (problemsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+    }
+
+    private fun updateProblems(output: String) {
+        if (!::problemsOutput.isInitialized) return
+        val lines = output.lineSequence()
+            .filter { it.contains(": error:") || it.contains(": warning:") || it.contains(" error:") || it.contains(" warning:") }
+            .take(40)
+            .toList()
+        problemsOutput.text = if (lines.isEmpty()) "No compiler errors or warnings." else lines.joinToString("\n")
+        if (lines.isNotEmpty()) {
+            problemsPanel.visibility = View.VISIBLE
+            terminalPanel.visibility = View.GONE
+        }
     }
 
     private fun toolButton(label: String, action: () -> Unit): Button =
@@ -330,110 +407,9 @@ class MainActivity : Activity() {
         suppressChanges = false
         highlighter.apply(editor.text)
         updateLineNumbers()
-        if (::tabsBar.isInitialized) {
-            openTabs[currentName] = value
-            renderTabs()
-        }
-    }
-
-    private fun renderTabs() {
-        if (!::tabsBar.isInitialized) return
-        tabsBar.removeAllViews()
-        openTabs.keys.toList().forEach { path ->
-            val cell = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(5), 0)
-                setBackgroundColor(if (path == currentName) Color.rgb(43, 61, 83) else Color.rgb(27, 36, 51))
-            }
-            val label = TextView(this).apply {
-                text = path.substringAfterLast('/')
-                textSize = 11f
-                setTextColor(if (path == currentName) Color.WHITE else Color.rgb(161, 177, 199))
-                setPadding(0, dp(7), dp(5), dp(7))
-                setOnClickListener { switchToTab(path) }
-            }
-            val close = TextView(this).apply {
-                text = "×"
-                textSize = 16f
-                setTextColor(Color.rgb(145, 160, 181))
-                setPadding(dp(5), dp(3), dp(3), dp(3))
-                setOnClickListener { closeTab(path) }
-            }
-            cell.addView(label)
-            cell.addView(close)
-            cell.setOnClickListener { switchToTab(path) }
-            val params = LinearLayout.LayoutParams(-2, dp(34))
-            params.marginEnd = dp(5)
-            tabsBar.addView(cell, params)
-        }
-    }
-
-    private fun switchToTab(path: String) {
-        if (path == currentName) return
-        openTabs[currentName] = editor.text.toString()
-        try {
-            val root = activeProject().canonicalFile
-            val selected = File(root, path).canonicalFile
-            require(selected.path.startsWith(root.path + File.separator)) { "Tab is outside the active project" }
-            currentName = path
-            currentUri = null
-            fileLabel.text = path
-            val content = openTabs[path] ?: selected.readText(Charsets.UTF_8)
-            setEditorText(content)
-            renderTabs()
-            startClangdIfAvailable()
-            setStatus("Switched to $path")
-        } catch (error: Exception) {
-            setStatus("Cannot open tab: ${error.message}")
-        }
-    }
-
-    private fun closeTab(path: String) {
-        if (openTabs.size <= 1) {
-            setStatus("Keep at least one editor tab open")
-            return
-        }
-        openTabs.remove(path)
-        if (path == currentName) {
-            val next = openTabs.keys.first()
-            currentName = next
-            currentUri = null
-            fileLabel.text = next
-            val file = File(activeProject(), next)
-            val content = openTabs[next] ?: if (file.isFile) file.readText(Charsets.UTF_8) else ""
-            setEditorText(content)
-            startClangdIfAvailable()
-        }
-        renderTabs()
-    }
-
-    private fun toggleProblems(forceShow: Boolean? = null) {
-        problemsPanel.visibility = when (forceShow) {
-            true -> View.VISIBLE
-            false -> View.GONE
-            null -> if (problemsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        }
-    }
-
-    private fun updateProblems(output: String, exitCode: Int) {
-        val diagnostics = output.lineSequence()
-            .map { it.trim() }
-            .filter { line ->
-                val lower = line.lowercase()
-                lower.contains("error:") || lower.contains("warning:") ||
-                    lower.contains("fatal error:") || lower.contains("undefined reference")
-            }
-            .filter { it.isNotBlank() }
-            .take(100)
-            .toList()
-        buildProblems.clear()
-        buildProblems.addAll(diagnostics)
-        if (exitCode != 0 && buildProblems.isEmpty()) {
-            buildProblems.add("Build failed with exit code $exitCode (no diagnostic text returned).")
-        }
-        problemsOutput.text = if (buildProblems.isEmpty()) "No problems detected." else buildProblems.joinToString("\n")
-        if (buildProblems.isNotEmpty()) toggleProblems(true)
+        if (!openTabs.contains(currentName)) openTabs.add(currentName)
+        refreshTabs()
+        refreshExplorerPanel()
     }
 
     private fun scheduleHighlight() {
@@ -552,9 +528,10 @@ class MainActivity : Activity() {
             currentUri = null
             currentName = selected.relativeTo(root).invariantSeparatorsPath
             fileLabel.text = currentName
+            if (!openTabs.contains(currentName)) openTabs.add(currentName)
+            refreshTabs()
+            refreshExplorerPanel()
             setEditorText(content)
-            renderTabs()
-            refreshProjectExplorer()
             startClangdIfAvailable()
             setStatus("Opened $currentName")
         } catch (error: Exception) {
@@ -563,43 +540,9 @@ class MainActivity : Activity() {
     }
 
     private fun showProjectExplorer() {
-        explorerPanel.visibility = if (explorerPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-        if (explorerPanel.visibility == View.VISIBLE) refreshProjectExplorer()
-    }
-
-    private fun refreshProjectExplorer() {
-        if (!::explorerList.isInitialized) return
-        explorerList.removeAllViews()
-        val root = activeProject()
-        val files = root.walkTopDown()
-            .filter { it.isFile }
-            .filter { !it.invariantSeparatorsPath.contains("/.kix-build/") }
-            .filter { it.name != ".DS_Store" }
-            .sortedBy { it.relativeTo(root).invariantSeparatorsPath.lowercase() }
-            .take(300)
-            .toList()
-        if (files.isEmpty()) {
-            explorerList.addView(TextView(this).apply {
-                text = "No files yet"
-                textSize = 11f
-                setTextColor(Color.rgb(145, 160, 181))
-                setPadding(dp(8), dp(10), dp(4), dp(8))
-            })
-            return
-        }
-        files.forEach { file ->
-            val relative = file.relativeTo(root).invariantSeparatorsPath
-            explorerList.addView(TextView(this).apply {
-                text = relative
-                textSize = 11f
-                maxLines = 2
-                setTextColor(if (relative == currentName) Color.WHITE else Color.rgb(174, 188, 207))
-                setPadding(dp(7), dp(9), dp(3), dp(9))
-                setBackgroundColor(
-                    if (relative == currentName) Color.rgb(43, 61, 83) else Color.TRANSPARENT
-                )
-                setOnClickListener { openProjectFile(file) }
-            }, LinearLayout.LayoutParams(-1, -2))
+        refreshExplorerPanel()
+        if (::explorerPanel.isInitialized) {
+            explorerPanel.visibility = if (explorerPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
     }
 
@@ -630,9 +573,10 @@ class MainActivity : Activity() {
                 currentUri = null
                 currentName = name
                 fileLabel.text = name
+                if (!openTabs.contains(currentName)) openTabs.add(currentName)
+                refreshTabs()
+                refreshExplorerPanel()
                 setEditorText("")
-                renderTabs()
-                refreshProjectExplorer()
                 startClangdIfAvailable()
                 setStatus("Created $name")
             }
@@ -690,8 +634,6 @@ class MainActivity : Activity() {
         currentName = "app/src/main/cpp/main.cpp"
         fileLabel.text = "$projectName/$currentName"
         setEditorText(source.readText(Charsets.UTF_8))
-        renderTabs()
-        refreshProjectExplorer()
         startClangdIfAvailable()
     }
 
@@ -750,7 +692,6 @@ class MainActivity : Activity() {
             currentName = queryDisplayName(uri) ?: "source.cpp"
             fileLabel.text = currentName
             setEditorText(content)
-            renderTabs()
             writeProjectCopy(content)
             startClangdIfAvailable()
             setStatus("Opened $currentName")
@@ -790,10 +731,7 @@ class MainActivity : Activity() {
         worker.execute {
             try {
                 val config = executeProcess(configure, root)
-                mainHandler.post {
-                    appendTerminal(config.output)
-                    updateProblems(config.output, config.exitCode)
-                }
+                mainHandler.post { appendTerminal(config.output) }
                 if (config.exitCode != 0) {
                     mainHandler.post { setStatus("CMake configure failed (${config.exitCode})") }
                     return@execute
@@ -805,7 +743,7 @@ class MainActivity : Activity() {
                 )
                 mainHandler.post {
                     appendTerminal(built.output)
-                    updateProblems(config.output + "\n" + built.output, built.exitCode)
+                    updateProblems(built.output)
                     outputBinary = outputDirectory.walkTopDown()
                         .firstOrNull { it.isFile && it.canExecute() && !it.name.endsWith(".so") && !it.name.endsWith(".a") }
                     setStatus(if (built.exitCode == 0) "CMake build succeeded" else "CMake build failed (${built.exitCode})")
@@ -820,98 +758,38 @@ class MainActivity : Activity() {
     }
 
     private fun buildRaylibAndroidProject(root: File) {
-        val compiler = tools.compiler()
-        if (compiler == null) {
-            showTerminalMessage("Import a device-compatible Android clang++ toolchain bundle before building Raylib.\n")
-            setStatus("Android clang++ missing")
-            updateProblems("Android clang++ toolchain is not installed.", 1)
+        val sdk = tools.raylibDirectory
+        if (!File(sdk, "include/raylib.h").isFile) {
+            showTerminalMessage("Raylib SDK is not imported. Open Toolchain → Import Raylib SDK first.\n")
+            setStatus("Raylib SDK missing")
             return
         }
-
-        val sdk = File(root, "raylib-sdk")
-        if (!File(sdk, "include/raylib.h").isFile &&
-            File(tools.raylibDirectory, "include/raylib.h").isFile
-        ) copyDirectory(tools.raylibDirectory, sdk)
-
-        val abi = if (android.os.Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
-        val archive = File(sdk, "${abi}/libraylib.a")
-        val sysroot = tools.sysrootDirectory
-        if (!File(sdk, "include/raylib.h").isFile || !archive.isFile) {
-            showTerminalMessage("Raylib SDK is missing the ${abi} library. Import the complete Raylib SDK ZIP.\n")
-            setStatus("Raylib SDK missing for ${abi}")
-            updateProblems("Raylib SDK library is missing for ${abi}.", 1)
+        if (tools.compiler() == null) {
+            showTerminalMessage("A complete Android Clang toolchain is required. Import the ARM32 or ARM64 Clang/Clangd distribution first.\n")
+            setStatus("Clang toolchain missing")
             return
         }
-        if (!sysroot.isDirectory) {
-            showTerminalMessage("Clang sysroot missing. Import a complete toolchain ZIP containing sysroot/.\n")
-            setStatus("Android sysroot missing")
-            updateProblems("Android sysroot is missing from the toolchain bundle.", 1)
-            return
-        }
-
-        val source = File(root, "app/src/main/cpp/main.cpp")
-        if (!source.isFile) {
-            showTerminalMessage("Raylib source not found: app/src/main/cpp/main.cpp\n")
-            setStatus("Raylib source missing")
-            updateProblems("Raylib main.cpp was not found.", 1)
-            return
-        }
-        try {
-            editorFile().writeText(editor.text.toString(), Charsets.UTF_8)
-        } catch (error: Exception) {
-            showTerminalMessage("Cannot save current editor buffer: ${error.message}\n")
-            setStatus("Raylib source save failed")
-            return
-        }
-
-        val target = if (abi == "arm64-v8a") "aarch64-linux-android23" else "armv7a-linux-androideabi23"
-        val output = File(root, "app/src/main/jniLibs/${abi}/libmain.so")
-        output.parentFile?.mkdirs()
-        val command = listOf(
-            compiler.absolutePath,
-            "--target=${target}",
-            "--sysroot=${sysroot.absolutePath}",
-            "-std=c++17",
-            "-O2",
-            "-fPIC",
-            "-shared",
-            "-Wall",
-            "-Wextra",
-            "-Wl,-u,ANativeActivity_onCreate",
-            "-Wl,--no-undefined",
-            "-I${File(sdk, "include").absolutePath}",
-            source.absolutePath,
-            archive.absolutePath,
-            "-llog", "-landroid", "-lEGL", "-lGLESv2", "-lOpenSLES", "-ldl", "-lm",
-            "-o", output.absolutePath
-        )
+        outputBinary = null
         toggleTerminal(true)
-        appendTerminal("\n$ clang++ [Raylib/${abi}] main.cpp -> libmain.so\n")
-        setStatus("Building Raylib native library for ${abi}…")
+        problemsPanel.visibility = View.GONE
+        appendTerminal("\n$ Building Raylib NativeActivity APK for " + tools.androidAbi() + "\n")
+        setStatus("Compiling Raylib game…")
         worker.execute {
             try {
-                val result = executeProcess(command, root)
+                val result = RaylibGameBuilder(this, tools).build(root)
                 mainHandler.post {
-                    appendTerminal(result.output)
-                    updateProblems(result.output, result.exitCode)
-                    if (result.exitCode == 0 && output.isFile && output.length() > 0L) {
-                        outputBinary = output
-                        setStatus("Raylib native library built for ${abi}")
-                        appendTerminal(
-                            "NativeActivity library: ${output.absolutePath}\n" +
-                                "APK packaging still requires Android Gradle/NDK tools. " +
-                                "Use the Raylib Game APKs workflow for the included 2D/3D starter APKs.\n"
-                        )
-                    } else {
-                        outputBinary = null
-                        setStatus("Raylib build failed (exit ${result.exitCode})")
-                    }
+                    outputBinary = result.apk
+                    appendTerminal(result.log)
+                    appendTerminal("Native library: " + result.sharedLibrary.absolutePath + "\n")
+                    appendTerminal("Installable APK: " + result.apk.absolutePath + "\n")
+                    updateProblems(result.log)
+                    setStatus("Raylib APK built for " + result.abi + " — press Run to install")
                 }
             } catch (error: Exception) {
+                val message = error.message ?: "Unknown Raylib build error"
                 mainHandler.post {
-                    val message = "Raylib build error: ${error.message}"
-                    appendTerminal(message + "\n")
-                    updateProblems(message, 1)
+                    appendTerminal("Raylib APK build failed: " + message + "\n")
+                    updateProblems(message)
                     setStatus("Raylib build failed")
                 }
             }
@@ -919,6 +797,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildSingleCppFile() {
+        problemsPanel.visibility = View.GONE
         val source = writeProjectCopy(editor.text.toString())
         val compiler = tools.compiler()
         if (compiler == null) {
@@ -942,7 +821,7 @@ class MainActivity : Activity() {
                 val result = executeProcess(command, activeProject())
                 mainHandler.post {
                     appendTerminal(result.output)
-                    updateProblems(result.output, result.exitCode)
+                    updateProblems(result.output)
                     if (result.exitCode == 0 && binary.isFile) {
                         outputBinary = binary
                         setStatus("Build succeeded: ${binary.name}")
@@ -979,6 +858,10 @@ class MainActivity : Activity() {
 
     private fun runBinary() {
         val binary = outputBinary
+        if (binary != null && binary.extension.equals("apk", ignoreCase = true)) {
+            installRaylibGame(binary)
+            return
+        }
         if (binary == null || !binary.exists()) {
             showTerminalMessage("No executable output. Build the current source first.\n")
             setStatus("Nothing to run")
@@ -1005,6 +888,65 @@ class MainActivity : Activity() {
                     setStatus("Could not run program")
                 }
             }
+        }
+    }
+
+
+    private fun installRaylibGame(apk: File) {
+        val stagedDirectory = File(cacheDir, "raylib-games").apply { mkdirs() }
+        val stagedApk = File(stagedDirectory, "game.apk")
+        try {
+            apk.copyTo(stagedApk, overwrite = true)
+            if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                pendingGameInstall = stagedApk
+                val settings = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + packageName)
+                )
+                startActivity(settings)
+                showTerminalMessage("Allow KIX C++ Editor to install the game, then return here.\n")
+                return
+            }
+            requestGameInstall(stagedApk)
+        } catch (error: Exception) {
+            showTerminalMessage("Could not prepare game installation: " + error.message + "\n")
+            setStatus("Game installation could not start")
+        }
+    }
+
+    private fun requestGameInstall(apk: File) {
+        val uri = Uri.Builder()
+            .scheme("content")
+            .authority(packageName + ".editor.gameapks")
+            .appendPath(apk.name)
+            .build()
+        val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, installGameCode)
+        setStatus("Waiting for Android installation confirmation…")
+    }
+
+    private fun launchRaylibGame() {
+        val launch = packageManager.getLaunchIntentForPackage("com.kix.cpp.game")
+        if (launch == null) {
+            showTerminalMessage("KIX Raylib Game is not installed yet. Build the project and press Run.\n")
+            setStatus("Game is not installed")
+            return
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(launch)
+        setStatus("Launching Raylib game")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val pending = pendingGameInstall
+        if (pending != null && pending.isFile &&
+            (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls())) {
+            pendingGameInstall = null
+            requestGameInstall(pending)
         }
     }
 
@@ -1165,6 +1107,16 @@ class MainActivity : Activity() {
     @Deprecated("Uses the Storage Access Framework result callback for Android API 23+.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == installGameCode) {
+            if (packageManager.getLaunchIntentForPackage("com.kix.cpp.game") != null) {
+                appendTerminal("Game installation detected. Starting game…\n")
+                mainHandler.postDelayed({ launchRaylibGame() }, 700)
+            } else {
+                appendTerminal("Android installation was cancelled or is still pending.\n")
+                setStatus("Game installation not confirmed")
+            }
+            return
+        }
         if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
 

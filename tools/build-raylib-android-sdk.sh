@@ -59,6 +59,13 @@ build_one_abi() {
 build_one_abi "arm64-v8a" "arm64"
 build_one_abi "armeabi-v7a" "arm"
 
+# NativeActivity glue is shipped separately from the Raylib static archive.
+GLUE_SOURCE="$ANDROID_NDK/sources/android/native_app_glue"
+test -s "$GLUE_SOURCE/android_native_app_glue.c"
+test -s "$GLUE_SOURCE/android_native_app_glue.h"
+mkdir -p "$SDK_DIR/native_app_glue"
+cp "$GLUE_SOURCE/android_native_app_glue.c" "$GLUE_SOURCE/android_native_app_glue.h" "$SDK_DIR/native_app_glue/"
+
 cat > "$SDK_DIR/README.txt" <<'EOF'
 KIX C++ Editor - Raylib Android SDK
 Raylib version: 6.2
@@ -72,6 +79,7 @@ Contents:
   LICENSE           Upstream Raylib license
 
 This SDK is built for Android NativeActivity projects using the Android NDK.
+It contains the NDK android_native_app_glue source needed by the in-app APK packager.
 Import this ZIP in KIX C++ Editor > Toolchain > Import Raylib SDK ZIP.
 The archive deliberately contains no compiler or Android NDK.
 EOF

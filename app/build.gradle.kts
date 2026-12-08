@@ -21,7 +21,7 @@ android {
     }
 
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-dev" }
+        debug { versionNameSuffix = "-dev" }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -36,4 +36,8 @@ android {
         cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
     }
     packaging { jniLibs { useLegacyPackaging = false } }
+}
+
+dependencies {
+    implementation("com.android.tools.build:apksig:8.7.3")
 }

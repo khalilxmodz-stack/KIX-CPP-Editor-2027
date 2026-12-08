@@ -2,69 +2,80 @@
 
 KIX C++ Editor is a free, native Android C++ development environment by Khalil Xmodz.
 
-## Current milestone: 0.3.0
+## Editor features
 
-- Native Android app: Kotlin interface + C++ JNI engine.
-- C++ syntax highlighting, line numbers, and a compact editor optimized for phone screens.
-- Auto indentation on Enter, matching bracket/quote insertion, duplicate closer skipping, and Tab / Shift+Tab indentation.
-- Open and save source files with Android's Storage Access Framework.
-- Project Explorer with file creation and nested project files.
-- Multi-document editor tabs with active-tab switching and close controls.
-- Problems panel populated from C++ compiler and CMake errors and warnings.
-- Local C++ and Raylib completion; optional Clangd Language Server Protocol integration.
-- Integrated shell terminal.
-- Single-file C++ compile/run integration for an imported device-native compiler.
-- CMake configure/build integration with optional Ninja.
-- Basic batch GDB launch for an imported device-native debugger.
+- Native Android app with a Kotlin interface and C++ JNI engine.
+- Dark, VS Code-inspired workspace with Explorer sidebar, file tabs, line-number gutter, toolbar and status bar.
+- Integrated Terminal with a command input.
+- Problems panel for compiler and CMake errors/warnings.
+- C++ syntax highlighting, auto indentation, matching brackets/quotes, Tab and Shift+Tab indentation.
+- Android Storage Access Framework file open/save.
+- Project Explorer and multiple source tabs.
+- Local C++ completion and optional Clangd Language Server Protocol integration.
+- CMake build integration with optional Ninja.
+- Basic batch GDB launch for imported device-native debuggers.
 - Raylib 2D and 3D Android NativeActivity starter projects.
-- Separate GitHub Actions workflow to build Raylib 6.2 static libraries for ARM64 and ARM32.
-- In-app ARM32/ARM64 Raylib native-library compilation when a matching Android-native Clang bundle and sysroot are installed.
-- Raylib 2D and 3D starter APK CI workflow, built for both supported ABIs.
-- APK CI for both arm64-v8a and armeabi-v7a.
 
 ## Build the editor APK
 
 Requirements: JDK 17, Android SDK Platform 35, Android NDK 27.2.12479018, CMake 3.22.1 and Gradle 8.9.
 
-    gradle assembleDebug
+```bash
+gradle --no-daemon assembleDebug
+```
 
-The debug APK is generated at app/build/outputs/apk/debug/app-debug.apk.
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`. Debug and release use the package ID `com.kix.cpp` so the compiler prefix and app-private files directory are consistent.
+
+The Android APK workflow also compiles the binary NativeActivity manifest used by the in-app Raylib APK packager.
+
+## Android-native Clang and Clangd distributions
+
+The **Build KIX Clang and Clangd Toolchains** workflow builds complete Termux-compatible toolchain prefixes for two separate Android ABIs:
+
+- `aarch64` — ARM64 Android process.
+- `arm` — ARM32 / armeabi-v7a Android process.
+
+Each archive contains a `usr/` runtime tree rather than single ELF files: Clang/Clangd executables, their shared libraries, libc++ runtime and headers, Clang resource headers, linker tools, Android headers and sysroot files. The build patches the Termux prefix to `/data/data/com.kix.cpp/files/usr`, which is KIX's app-private prefix.
+
+Open GitHub Actions → **Build KIX Clang and Clangd Toolchains** and download the artifact matching the installed KIX app's process ABI. In KIX C++ Editor, open **Toolchain → Import complete Clang/Clangd + C++ toolchain ZIP**.
+
+KIX detects its actual process ABI; it does not select the bundle based only on the phone CPU. A phone with a 64-bit-capable processor but a 32-bit Android OS must import the ARM32 `arm` archive. Do not import the ARM64 archive into a 32-bit app process.
+
+The Clang toolchain workflow builds LLVM packages from the upstream Termux package recipes. It may take considerably longer than the Android app workflow.
 
 ## Raylib Android SDK
 
-The Build Raylib Android SDK workflow builds Raylib 6.2 for both Android ABIs with the Android NDK. It uploads a KIX-Raylib-Android-SDK-6.2 artifact containing:
+The **Build Raylib Android SDK** workflow builds Raylib 6.2 static libraries for both ARM ABIs and adds the Android NDK NativeActivity glue files. Its artifact contains:
 
-- include/ public headers.
-- arm64-v8a/libraylib.a.
-- armeabi-v7a/libraylib.a.
+- `include/` — Raylib public headers.
+- `arm64-v8a/libraylib.a` — ARM64 static library.
+- `armeabi-v7a/libraylib.a` — ARM32 static library.
+- `native_app_glue/` — Android NativeActivity glue source and header.
 - The upstream Raylib license and SDK notes.
 
-Download that artifact from the workflow run, then import the ZIP in KIX C++ Editor > Toolchain > Import Raylib SDK ZIP. The editor can generate 2D and 3D Android NativeActivity projects whose CMake files link the selected ABI's Raylib static library.
+Download the `KIX-Raylib-Android-SDK-6.2` artifact and import its ZIP in KIX C++ Editor → **Toolchain → Import Raylib SDK ZIP**.
 
-The generated Raylib game project is a standalone Android NativeActivity Gradle/NDK project. The editor can compile the active project's NativeActivity shared library in-app when a matching Android-native Clang/Clangd bundle, C++ headers, Android sysroot, and Raylib SDK are installed. The editor does not yet contain an Android Gradle runtime or Android SDK/NDK packager, so it cannot turn arbitrary edited game projects into installable APKs entirely on the phone. The Raylib Game APKs GitHub Actions workflow packages the included 2D and 3D starter projects into installable debug APKs for ARM32 and ARM64.
+## Build and run a Raylib game on Android
 
-Raylib 6.2 is open source under its upstream zlib/libpng license. See the included SDK LICENSE file.
+1. Install the Clang/Clangd archive that matches the KIX app ABI.
+2. Import the Raylib SDK ZIP.
+3. Create a Raylib 2D or 3D starter from the Toolchain menu.
+4. Edit `app/src/main/cpp/main.cpp`.
+5. Press **Build**. KIX compiles the game source and Android NativeActivity glue, links the matching Raylib static library, builds `libmain.so`, assembles an APK and signs it using a key held in Android Keystore.
+6. Press **Run**. Android's package installer asks for user confirmation. After installation, KIX launches the game.
 
-## Clang, Clangd and C++ toolchain
+The resulting APK is written to the project's `build/KIX-Raylib-Game.apk` directory. The generated game uses the current KIX app process ABI; build separately on an ARM32 KIX app process and an ARM64 KIX app process to produce APKs for both architectures.
 
-The editor APK does not bundle a full LLVM/Clang distribution. A usable compiler bundle must contain Android-native executables for the app's ABI, their shared runtime libraries, Clang resource headers, C++ standard-library headers, linker tools, and a correctly laid out Android sysroot.
+APK installation is deliberately user-confirmed by Android. KIX does not silently install applications. Keep KIX installed and its app data intact to preserve the locally generated signing key for subsequent game updates.
 
-Do not import desktop Linux compiler binaries or the NDK host executables as Android runtime tools. An ELF file alone is not enough: its ABI and runtime dependencies must also match the phone.
+## Technical notes
 
-At this stage, Clang++/Clangd binaries and their full dependency bundle are not published by this repository. The app validates imported executables against the phone ABI and checks the required headers/runtime layout, but users still need a correctly built Android-native toolchain ZIP. Local completion remains available without Clangd. CMake, Ninja and GDB are optional imported executables; GDB currently runs a basic batch session rather than an interactive visual debugger.
+- The Clang runtime bundle and Raylib SDK are separate downloads.
+- ARM32 and ARM64 compiler archives are not interchangeable.
+- The in-app APK packager requires the full matching toolchain and the Raylib SDK, including Android NativeActivity glue.
+- The Android package installer requires permission to install apps from KIX; Android displays its own confirmation UI.
+- CI success validates compilation and packaging. Testing actual game launch still requires an Android device or emulator.
 
 ## License
 
-The application source is released under the MIT License. Third-party tools and libraries retain their own licenses.
-
-
-## Build Raylib starter APKs
-
-The Raylib Game APKs workflow builds the Raylib 6.2 Android SDK and packages both included starter games:
-
-- KIX-Raylib-2D-debug.apk
-- KIX-Raylib-3D-debug.apk
-
-Open GitHub → Actions → Raylib Game APKs, select the latest successful run, and download the KIX-Raylib-Game-APKs artifact. Both APKs include ARM64 and ARM32 native libraries and target Android API 23 or newer.
-
-These are reference starter APKs. Changes made to a project stored only on the phone are not uploaded to GitHub automatically; the changed source must be supplied to a build environment before a custom game APK can be created.
+The application source is released under the MIT License. Third-party tools and libraries retain their own licenses. Raylib 6.2 is distributed under its upstream zlib/libpng license.
