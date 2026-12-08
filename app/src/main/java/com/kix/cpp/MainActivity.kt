@@ -33,6 +33,11 @@ class MainActivity : Activity() {
     private lateinit var terminalOutput: TextView
     private lateinit var terminalInput: EditText
     private lateinit var fileLabel: TextView
+    private lateinit var tabsBar: LinearLayout
+    private lateinit var problemsPanel: LinearLayout
+    private lateinit var problemsOutput: TextView
+    private val openTabs = linkedMapOf<String, String>()
+    private val buildProblems = mutableListOf<String>()
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -74,6 +79,8 @@ class MainActivity : Activity() {
         setEditorText(
             "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
         )
+        openTabs[currentName] = editor.text.toString()
+        renderTabs()
         status.text = tools.summary()
         appendTerminal("KIX C++ Editor 0.2.0\n")
         appendTerminal(nativeEngineInfo() + "\n")
@@ -123,9 +130,22 @@ class MainActivity : Activity() {
         toolbar.addView(toolButton("Debug") { debugBinary() })
         toolbar.addView(toolButton("Complete") { showCompletions(true) })
         toolbar.addView(toolButton("Terminal") { toggleTerminal() })
+        toolbar.addView(toolButton("Problems") { toggleProblems() })
         toolbar.addView(toolButton("Toolchain") { showToolchainMenu() })
         toolbarScroll.addView(toolbar)
         root.addView(toolbarScroll)
+
+        val tabsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(Color.rgb(19, 26, 38))
+        }
+        tabsBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(5), dp(3), dp(5), dp(3))
+        }
+        tabsScroll.addView(tabsBar)
+        root.addView(tabsScroll, LinearLayout.LayoutParams(-1, dp(42)))
 
         fileLabel = TextView(this).apply {
             text = currentName
@@ -158,6 +178,7 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (suppressChanges || s == null) return
+                openTabs[currentName] = s.toString()
                 scheduleHighlight()
                 updateLineNumbers()
                 scheduleLanguageServerChange()
@@ -166,6 +187,30 @@ class MainActivity : Activity() {
         })
         editorArea.addView(editor, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(editorArea, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        problemsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.rgb(20, 27, 39))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        problemsPanel.addView(TextView(this).apply {
+            text = "PROBLEMS"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(102, 174, 255))
+        })
+        problemsOutput = TextView(this).apply {
+            text = "No build diagnostics yet."
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setTextColor(Color.rgb(186, 199, 218))
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        val problemsScroll = ScrollView(this)
+        problemsScroll.addView(problemsOutput)
+        problemsPanel.addView(problemsScroll, LinearLayout.LayoutParams(-1, dp(88)))
+        root.addView(problemsPanel, LinearLayout.LayoutParams(-1, dp(120)))
 
         terminalPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -257,6 +302,110 @@ class MainActivity : Activity() {
         suppressChanges = false
         highlighter.apply(editor.text)
         updateLineNumbers()
+        if (::tabsBar.isInitialized) {
+            openTabs[currentName] = value
+            renderTabs()
+        }
+    }
+
+    private fun renderTabs() {
+        if (!::tabsBar.isInitialized) return
+        tabsBar.removeAllViews()
+        openTabs.keys.toList().forEach { path ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), 0, dp(5), 0)
+                setBackgroundColor(if (path == currentName) Color.rgb(43, 61, 83) else Color.rgb(27, 36, 51))
+            }
+            val label = TextView(this).apply {
+                text = path.substringAfterLast('/')
+                textSize = 11f
+                setTextColor(if (path == currentName) Color.WHITE else Color.rgb(161, 177, 199))
+                setPadding(0, dp(7), dp(5), dp(7))
+                setOnClickListener { switchToTab(path) }
+            }
+            val close = TextView(this).apply {
+                text = "×"
+                textSize = 16f
+                setTextColor(Color.rgb(145, 160, 181))
+                setPadding(dp(5), dp(3), dp(3), dp(3))
+                setOnClickListener { closeTab(path) }
+            }
+            cell.addView(label)
+            cell.addView(close)
+            cell.setOnClickListener { switchToTab(path) }
+            val params = LinearLayout.LayoutParams(-2, dp(34))
+            params.marginEnd = dp(5)
+            tabsBar.addView(cell, params)
+        }
+    }
+
+    private fun switchToTab(path: String) {
+        if (path == currentName) return
+        openTabs[currentName] = editor.text.toString()
+        try {
+            val root = activeProject().canonicalFile
+            val selected = File(root, path).canonicalFile
+            require(selected.path.startsWith(root.path + File.separator)) { "Tab is outside the active project" }
+            currentName = path
+            currentUri = null
+            fileLabel.text = path
+            val content = openTabs[path] ?: selected.readText(Charsets.UTF_8)
+            setEditorText(content)
+            renderTabs()
+            startClangdIfAvailable()
+            setStatus("Switched to $path")
+        } catch (error: Exception) {
+            setStatus("Cannot open tab: ${error.message}")
+        }
+    }
+
+    private fun closeTab(path: String) {
+        if (openTabs.size <= 1) {
+            setStatus("Keep at least one editor tab open")
+            return
+        }
+        openTabs.remove(path)
+        if (path == currentName) {
+            val next = openTabs.keys.first()
+            currentName = next
+            currentUri = null
+            fileLabel.text = next
+            val file = File(activeProject(), next)
+            val content = openTabs[next] ?: if (file.isFile) file.readText(Charsets.UTF_8) else ""
+            setEditorText(content)
+            startClangdIfAvailable()
+        }
+        renderTabs()
+    }
+
+    private fun toggleProblems(forceShow: Boolean? = null) {
+        problemsPanel.visibility = when (forceShow) {
+            true -> View.VISIBLE
+            false -> View.GONE
+            null -> if (problemsPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+    }
+
+    private fun updateProblems(output: String, exitCode: Int) {
+        val diagnostics = output.lineSequence()
+            .map { it.trim() }
+            .filter { line ->
+                val lower = line.lowercase()
+                lower.contains("error:") || lower.contains("warning:") ||
+                    lower.contains("fatal error:") || lower.contains("undefined reference")
+            }
+            .filter { it.isNotBlank() }
+            .take(100)
+            .toList()
+        buildProblems.clear()
+        buildProblems.addAll(diagnostics)
+        if (exitCode != 0 && buildProblems.isEmpty()) {
+            buildProblems.add("Build failed with exit code $exitCode (no diagnostic text returned).")
+        }
+        problemsOutput.text = if (buildProblems.isEmpty()) "No problems detected." else buildProblems.joinToString("\n")
+        if (buildProblems.isNotEmpty()) toggleProblems(true)
     }
 
     private fun scheduleHighlight() {
@@ -376,6 +525,7 @@ class MainActivity : Activity() {
             currentName = selected.relativeTo(root).invariantSeparatorsPath
             fileLabel.text = currentName
             setEditorText(content)
+            renderTabs()
             startClangdIfAvailable()
             setStatus("Opened $currentName")
         } catch (error: Exception) {
@@ -440,6 +590,7 @@ class MainActivity : Activity() {
                 currentName = name
                 fileLabel.text = name
                 setEditorText("")
+                renderTabs()
                 startClangdIfAvailable()
                 setStatus("Created $name")
             }
@@ -497,6 +648,7 @@ class MainActivity : Activity() {
         currentName = "app/src/main/cpp/main.cpp"
         fileLabel.text = "$projectName/$currentName"
         setEditorText(source.readText(Charsets.UTF_8))
+        renderTabs()
         startClangdIfAvailable()
     }
 
@@ -606,6 +758,8 @@ class MainActivity : Activity() {
                 )
                 mainHandler.post {
                     appendTerminal(built.output)
+                    updateProblems(config.output + "
+" + built.output, built.exitCode)
                     outputBinary = outputDirectory.walkTopDown()
                         .firstOrNull { it.isFile && it.canExecute() && !it.name.endsWith(".so") && !it.name.endsWith(".a") }
                     setStatus(if (built.exitCode == 0) "CMake build succeeded" else "CMake build failed (${built.exitCode})")
@@ -620,18 +774,98 @@ class MainActivity : Activity() {
     }
 
     private fun buildRaylibAndroidProject(root: File) {
-        val sdk = tools.raylibDirectory
-        if (!File(sdk, "include/raylib.h").isFile) {
-            showTerminalMessage("Raylib SDK is not imported. Open Toolchain → Import Raylib SDK first.\n")
-            setStatus("Raylib SDK missing")
+        val compiler = tools.compiler()
+        if (compiler == null) {
+            showTerminalMessage("Import a device-compatible Android clang++ toolchain bundle before building Raylib.\n")
+            setStatus("Android clang++ missing")
+            updateProblems("Android clang++ toolchain is not installed.", 1)
             return
         }
-        showTerminalMessage(
-            "Raylib Android NativeActivity project detected.\n" +
-                "Its Gradle/CMake project files are ready and link the imported Raylib static library for both ARM ABIs.\n" +
-                "This editor version prepares the project; packaging an arbitrary Android game APK is a separate build step.\n"
+
+        val sdk = File(root, "raylib-sdk")
+        if (!File(sdk, "include/raylib.h").isFile &&
+            File(tools.raylibDirectory, "include/raylib.h").isFile
+        ) copyDirectory(tools.raylibDirectory, sdk)
+
+        val abi = if (android.os.Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
+        val archive = File(sdk, "${abi}/libraylib.a")
+        val sysroot = tools.sysrootDirectory
+        if (!File(sdk, "include/raylib.h").isFile || !archive.isFile) {
+            showTerminalMessage("Raylib SDK is missing the ${abi} library. Import the complete Raylib SDK ZIP.\n")
+            setStatus("Raylib SDK missing for ${abi}")
+            updateProblems("Raylib SDK library is missing for ${abi}.", 1)
+            return
+        }
+        if (!sysroot.isDirectory) {
+            showTerminalMessage("Clang sysroot missing. Import a complete toolchain ZIP containing sysroot/.\n")
+            setStatus("Android sysroot missing")
+            updateProblems("Android sysroot is missing from the toolchain bundle.", 1)
+            return
+        }
+
+        val source = File(root, "app/src/main/cpp/main.cpp")
+        if (!source.isFile) {
+            showTerminalMessage("Raylib source not found: app/src/main/cpp/main.cpp\n")
+            setStatus("Raylib source missing")
+            updateProblems("Raylib main.cpp was not found.", 1)
+            return
+        }
+        if (editorFile().canonicalFile == source.canonicalFile) {
+            source.writeText(editor.text.toString(), Charsets.UTF_8)
+        }
+
+        val target = if (abi == "arm64-v8a") "aarch64-linux-android23" else "armv7a-linux-androideabi23"
+        val output = File(root, "app/src/main/jniLibs/${abi}/libmain.so")
+        output.parentFile?.mkdirs()
+        val command = listOf(
+            compiler.absolutePath,
+            "--target=${target}",
+            "--sysroot=${sysroot.absolutePath}",
+            "-std=c++17",
+            "-O2",
+            "-fPIC",
+            "-shared",
+            "-Wall",
+            "-Wextra",
+            "-Wl,-u,ANativeActivity_onCreate",
+            "-Wl,--no-undefined",
+            "-I${File(sdk, "include").absolutePath}",
+            source.absolutePath,
+            archive.absolutePath,
+            "-llog", "-landroid", "-lEGL", "-lGLESv2", "-lOpenSLES", "-ldl", "-lm",
+            "-o", output.absolutePath
         )
-        setStatus("Raylib Android project prepared")
+        toggleTerminal(true)
+        appendTerminal("\n$ clang++ [Raylib/${abi}] main.cpp -> libmain.so\n")
+        setStatus("Building Raylib native library for ${abi}…")
+        worker.execute {
+            try {
+                val result = executeProcess(command, root)
+                mainHandler.post {
+                    appendTerminal(result.output)
+                    updateProblems(result.output, result.exitCode)
+                    if (result.exitCode == 0 && output.isFile && output.length() > 0L) {
+                        outputBinary = output
+                        setStatus("Raylib native library built for ${abi}")
+                        appendTerminal(
+                            "NativeActivity library: ${output.absolutePath}\n" +
+                                "APK packaging still requires Android Gradle/NDK tools. " +
+                                "Use the Raylib Game APKs workflow for the included 2D/3D starter APKs.\n"
+                        )
+                    } else {
+                        outputBinary = null
+                        setStatus("Raylib build failed (exit ${result.exitCode})")
+                    }
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    val message = "Raylib build error: ${error.message}"
+                    appendTerminal(message + "\n")
+                    updateProblems(message, 1)
+                    setStatus("Raylib build failed")
+                }
+            }
+        }
     }
 
     private fun buildSingleCppFile() {
@@ -658,6 +892,7 @@ class MainActivity : Activity() {
                 val result = executeProcess(command, activeProject())
                 mainHandler.post {
                     appendTerminal(result.output)
+                    updateProblems(result.output, result.exitCode)
                     if (result.exitCode == 0 && binary.isFile) {
                         outputBinary = binary
                         setStatus("Build succeeded: ${binary.name}")

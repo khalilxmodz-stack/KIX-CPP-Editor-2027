@@ -1,0 +1,76 @@
+name: Raylib Game APKs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/src/main/assets/templates/raylib-android/**"
+      - "tools/build-raylib-android-sdk.sh"
+      - ".github/workflows/raylib-games.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kix-raylib-games-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-games:
+    name: Build Raylib 2D and 3D APKs (ARM32 + ARM64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android build tools
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build Raylib 6.2 static SDK for both ARM ABIs
+        env:
+          ANDROID_NDK: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: bash tools/build-raylib-android-sdk.sh
+
+      - name: Package 2D and 3D starter APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          TEMPLATE="$GITHUB_WORKSPACE/app/src/main/assets/templates/raylib-android"
+          mkdir -p "$GITHUB_WORKSPACE/dist/game-apks"
+          for GAME in 2d 3d; do
+            PROJECT="$RUNNER_TEMP/kix-raylib-$GAME"
+            rm -rf "$PROJECT"
+            mkdir -p "$PROJECT"
+            cp -a "$TEMPLATE/." "$PROJECT/"
+            mkdir -p "$PROJECT/raylib-sdk"
+            cp -a "$GITHUB_WORKSPACE/dist/raylib-sdk/." "$PROJECT/raylib-sdk/"
+            cp "$PROJECT/main-$GAME.cpp" "$PROJECT/app/src/main/cpp/main.cpp"
+            (cd "$PROJECT" && gradle --no-daemon --stacktrace assembleDebug)
+            cp "$PROJECT/app/build/outputs/apk/debug/app-debug.apk" \
+              "$GITHUB_WORKSPACE/dist/game-apks/KIX-Raylib-$GAME-debug.apk"
+          done
+
+      - name: Upload installable Raylib APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: KIX-Raylib-Game-APKs
+          path: dist/game-apks/*.apk
+          if-no-files-found: error
+          retention-days: 30
