@@ -82,8 +82,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         tools = ToolchainManager(this)
         val uiPreferences = getSharedPreferences("kix-editor-ui", MODE_PRIVATE)
-        selectedTheme = uiPreferences.getString("editor_theme", "Dark") ?: "Dark"
-        if (selectedTheme !in setOf("Dark", "Midnight", "Blue", "Light")) selectedTheme = "Dark"
+        selectedTheme = uiPreferences.getString("editor_theme", "Vim") ?: "Dark"
+        if (selectedTheme !in setOf("Vim", "Dark", "Midnight", "Blue", "Light")) selectedTheme = "Dark"
         editorFontSizeSp = uiPreferences.getFloat("editor_font_size_sp", 14f).coerceIn(10f, 30f)
         projectRoot = File(tools.projectDirectory, "Workspace").apply { mkdirs() }
         window.statusBarColor = uiColor(Color.rgb(16, 20, 29))
@@ -189,6 +189,7 @@ class MainActivity : Activity() {
         }
         editorArea.addView(gutter, LinearLayout.LayoutParams(dp(38), -1))
         editor = CodeEditor(this)
+        editor.setVimCompletionTheme(selectedTheme == "Vim")
         editor.textSize = editorFontSizeSp
         editor.setTextColor(uiColor(Color.rgb(221, 229, 240)))
         editor.setHintTextColor(uiColor(Color.rgb(104, 117, 137)))
@@ -428,7 +429,7 @@ class MainActivity : Activity() {
     }
 
     private fun showThemePicker() {
-        val themes = arrayOf("Dark", "Midnight", "Blue", "Light")
+        val themes = arrayOf("Vim", "Dark", "Midnight", "Blue", "Light")
         val selected = themes.indexOf(selectedTheme).coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Choose theme")
@@ -459,6 +460,29 @@ class MainActivity : Activity() {
     }
 
     private fun uiColor(color: Int): Int {
+        if (selectedTheme == "Vim") {
+            return when (color) {
+                Color.rgb(16, 20, 29) -> Color.rgb(16, 16, 16)
+                Color.rgb(15, 19, 27) -> Color.rgb(24, 24, 24)
+                Color.rgb(24, 29, 39) -> Color.rgb(35, 35, 35)
+                Color.rgb(31, 37, 49) -> Color.rgb(42, 42, 42)
+                Color.rgb(21, 26, 36) -> Color.rgb(30, 30, 30)
+                Color.rgb(18, 23, 32) -> Color.rgb(32, 32, 32)
+                Color.rgb(19, 24, 34) -> Color.rgb(18, 18, 18)
+                Color.rgb(44, 60, 82) -> Color.rgb(55, 55, 55)
+                Color.rgb(27, 112, 190) -> Color.rgb(75, 120, 75)
+                Color.rgb(221, 229, 240) -> Color.rgb(212, 212, 212)
+                Color.rgb(231, 239, 250) -> Color.rgb(238, 238, 238)
+                Color.rgb(224, 235, 249) -> Color.rgb(220, 220, 220)
+                Color.rgb(151, 166, 188) -> Color.rgb(135, 135, 135)
+                Color.rgb(111, 179, 255) -> Color.rgb(135, 175, 215)
+                Color.rgb(91, 105, 129) -> Color.rgb(105, 105, 105)
+                Color.rgb(104, 117, 137) -> Color.rgb(135, 135, 135)
+                Color.rgb(190, 201, 219) -> Color.rgb(200, 200, 200)
+                Color.rgb(142, 158, 180) -> Color.rgb(150, 150, 150)
+                else -> color
+            }
+        }
         if (selectedTheme == "Dark") return color
         if (selectedTheme == "Light") {
             return when (color) {
@@ -527,7 +551,7 @@ class MainActivity : Activity() {
         editor.setSelection(editor.text.length)
         suppressChanges = false
         openTabBuffers[currentName] = value
-        highlighter.apply(editor.text)
+        highlighter.apply(editor.text, selectedTheme)
         updateLineNumbers()
         if (!openTabs.contains(currentName)) openTabs.add(currentName)
         refreshTabs()
@@ -535,7 +559,7 @@ class MainActivity : Activity() {
 
     private fun scheduleHighlight() {
         highlightRunnable?.let(mainHandler::removeCallbacks)
-        val task = Runnable { highlighter.apply(editor.text) }
+        val task = Runnable { highlighter.apply(editor.text, selectedTheme) }
         highlightRunnable = task
         mainHandler.postDelayed(task, 100)
     }
