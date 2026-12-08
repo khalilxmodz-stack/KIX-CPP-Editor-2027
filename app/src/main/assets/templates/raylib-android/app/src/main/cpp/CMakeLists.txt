@@ -23,5 +23,8 @@ set_target_properties(raylib PROPERTIES
 
 add_library(main SHARED main.cpp)
 target_compile_options(main PRIVATE -Wall -Wextra)
-target_link_options(main PRIVATE "-u" "ANativeActivity_onCreate")
+target_link_options(main PRIVATE
+    "-u" "ANativeActivity_onCreate"
+    "-Wl,--wrap=fopen"
+)
 target_link_libraries(main PRIVATE raylib log android EGL GLESv2 OpenSLES dl m)
