@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private val chooseRaylibSdk = 1008
     private val chooseToolchainBundle = 1009
     private val chooseClangFolder = 1011
+    private val chooseClangArchive = 1012
 
     companion object {
         init { System.loadLibrary("kix_engine") }
@@ -117,7 +118,7 @@ class MainActivity : Activity() {
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
-        header.addView(toolButton("Clang") { showClangManager() })
+        header.addView(toolButton("Import Clang") { chooseClangArchive() })
         header.addView(toolButton("▶ RUN") { runCurrentCode() }.apply {
             textSize = 12f
             setTextColor(Color.WHITE)
@@ -1344,21 +1345,23 @@ class MainActivity : Activity() {
         val state = if (tools.isToolchainReady()) "Installed and ready for offline use."
             else "No complete local Clang toolchain is installed."
         val options = arrayOf(
+            "Import Clang (.tar.xz) — ARM32",
             "Select Clang folder from device",
             "Import complete Clang ZIP package",
-            "Download Clang package (Internet required)",
+            "Download KIX Clang package (Internet required)",
             "Show installed toolchain information"
         )
         AlertDialog.Builder(this)
             .setTitle("KIX Clang Manager")
             .setMessage(state + "\n\nLocal prefix:\n" + tools.prefixDirectory.absolutePath +
-                "\n\nAfter installation, RUN and Build use this local copy without Internet.")
+                "\n\nImported ARM32 NDK packages stay inside the app and work offline.")
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> chooseClangFolder()
-                    1 -> chooseToolchainBundleArchive()
-                    2 -> downloadClangOnly()
-                    3 -> AlertDialog.Builder(this)
+                    0 -> chooseClangArchive()
+                    1 -> chooseClangFolder()
+                    2 -> chooseToolchainBundleArchive()
+                    3 -> downloadClangOnly()
+                    4 -> AlertDialog.Builder(this)
                         .setTitle("Clang status")
                         .setMessage(tools.summary() + "\n\nPrefix: " + tools.prefixDirectory.absolutePath)
                         .setPositiveButton("OK", null)
@@ -1417,6 +1420,15 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun chooseClangArchive() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/x-xz", "application/octet-stream"))
+        }
+        startActivityForResult(intent, chooseClangArchive)
     }
 
     private fun chooseClangFolder() {
@@ -1519,6 +1531,56 @@ class MainActivity : Activity() {
         }
         if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
+
+        if (requestCode == chooseClangArchive) {
+            val archiveName = queryDisplayName(uri) ?: "selected archive"
+            if (!archiveName.lowercase().endsWith(".tar.xz")) {
+                AlertDialog.Builder(this)
+                    .setTitle("Select a TAR.XZ archive")
+                    .setMessage("Choose custom-android-ndk-r30-armv7a-linux-androideabi.tar.xz.")
+                    .setPositiveButton("OK", null)
+                    .show()
+                return
+            }
+            clangdClient?.close()
+            val progress = ProgressDialog(this).apply {
+                setMessage("Importing ARM32 Clang and Android NDK…\nThe archive is large; keep KIX open.")
+                setProgressStyle(ProgressDialog.STYLE_SPINNER)
+                setCancelable(false)
+                setCanceledOnTouchOutside(false)
+                show()
+            }
+            worker.execute {
+                try {
+                    val installed = tools.importAndroidNdkArchive(uri)
+                    mainHandler.post {
+                        progress.dismiss()
+                        appendTerminal("Imported ARM32 NDK r30 into app-private storage: ${installed.absolutePath}\n")
+                        appendTerminal("clang and clang++ were executed successfully. Internet is not needed after import.\n")
+                        setStatus(tools.summary())
+                        startClangdIfAvailable()
+                        AlertDialog.Builder(this)
+                            .setTitle("Import Clang complete")
+                            .setMessage("ARM32 Clang is installed and ready for offline use.\n\n${tools.summary()}")
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        progress.dismiss()
+                        val message = error.message ?: "Unknown import error"
+                        appendTerminal("Import Clang failed: " + message + "\n")
+                        setStatus("Clang import failed")
+                        AlertDialog.Builder(this)
+                            .setTitle("Could not import Clang")
+                            .setMessage(message)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+            return
+        }
 
         if (requestCode == chooseClangFolder) {
             val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
