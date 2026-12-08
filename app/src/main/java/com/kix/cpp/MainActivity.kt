@@ -1333,7 +1333,7 @@ class MainActivity : Activity() {
                 when (which) {
                     0 -> chooseClangFolder()
                     1 -> chooseToolchainBundleArchive()
-                    2 -> ensureRequiredTools(activeProject()) { setStatus("Clang is ready for offline use") }
+                    2 -> downloadClangOnly()
                     3 -> AlertDialog.Builder(this)
                         .setTitle("Clang status")
                         .setMessage(tools.summary() + "\n\nPrefix: " + tools.prefixDirectory.absolutePath)
@@ -1343,6 +1343,56 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun downloadClangOnly() {
+        if (tools.isToolchainReady()) {
+            setStatus("Clang is already installed and ready for offline use")
+            AlertDialog.Builder(this)
+                .setTitle("Clang is ready")
+                .setMessage(tools.summary())
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+        val progress = ProgressDialog(this).apply {
+            setMessage("Downloading KIX Clang, Clang++, Clangd and Android C++ runtime…")
+            setProgressStyle(ProgressDialog.STYLE_SPINNER)
+            setCancelable(false)
+            setCanceledOnTouchOutside(false)
+            show()
+        }
+        clangdClient?.close()
+        worker.execute {
+            try {
+                appendTerminal("Starting direct Clang download from the Internet…\\n")
+                val installed = tools.downloadAndInstallToolchain()
+                mainHandler.post {
+                    progress.dismiss()
+                    appendTerminal("Clang toolchain downloaded and installed: ${installed.absolutePath}\\n")
+                    appendTerminal("Clang, Clang++, Clangd and the Android C++ runtime are now available offline.\\n")
+                    setStatus(tools.summary())
+                    startClangdIfAvailable()
+                }
+            } catch (error: Exception) {
+                val message = error.message ?: "Unknown download error"
+                mainHandler.post {
+                    progress.dismiss()
+                    appendTerminal("Clang download failed: " + message + "\\n")
+                    setStatus("Clang download failed")
+                    val advice = if (message.contains("HTTP 404")) {
+                        "The Internet connection reached GitHub, but the matching KIX Clang package has not been published yet."
+                    } else {
+                        "Check the Internet connection and available storage, then try again."
+                    }
+                    AlertDialog.Builder(this)
+                        .setTitle("Clang download failed")
+                        .setMessage(message + "\\n\\n" + advice)
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+        }
     }
 
     private fun chooseClangFolder() {
