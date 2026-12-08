@@ -2,6 +2,9 @@ name: Prepare low-memory ARM32 Clang archive
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/prepare-arm32-ndk-lowmem.yml'
 
 permissions:
   contents: read
@@ -23,8 +26,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ndk-root"
           tar -xJf "$RUNNER_TEMP/ndk-original.tar.xz" -C "$RUNNER_TEMP/ndk-root"
-          test -f "$RUNNER_TEMP/ndk-root/toolchains/llvm/prebuilt/linux-arm/bin/clang" || \
-            test -f "$RUNNER_TEMP/ndk-root/custom-android-ndk-r30-armv7a-linux-androideabi/toolchains/llvm/prebuilt/linux-arm/bin/clang"
+          find "$RUNNER_TEMP/ndk-root" -path '*/toolchains/llvm/prebuilt/linux-arm/bin/clang' -type f -print -quit | grep -q .
 
       - name: Repack with a small XZ dictionary
         run: |
