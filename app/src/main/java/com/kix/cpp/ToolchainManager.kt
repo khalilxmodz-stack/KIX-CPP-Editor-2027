@@ -335,16 +335,16 @@ class ToolchainManager(private val context: Context) {
                             }
                             output.parentFile?.mkdirs()
                             require(!output.exists() && !Files.isSymbolicLink(output.toPath())) {
-                                "Duplicate archive entry: \${entry.name}"
+                                "Duplicate archive entry: ${entry.name}"
                             }
                             Files.createSymbolicLink(output.toPath(), link)
                         }
                         entry.isLink -> {
                             val linkTarget = safeTarEntry(rootPath, entry.linkName)
                                 ?: throw IllegalStateException("Invalid hard-link target in the NDK archive.")
-                            require(linkTarget.isFile) { "A hard-link target is missing: \${entry.linkName}" }
+                            require(linkTarget.isFile) { "A hard-link target is missing: ${entry.linkName}" }
                             output.parentFile?.mkdirs()
-                            require(!output.exists()) { "Duplicate archive entry: \${entry.name}" }
+                            require(!output.exists()) { "Duplicate archive entry: ${entry.name}" }
                             try {
                                 Files.createLink(output.toPath(), linkTarget.toPath())
                             } catch (_: Exception) {
@@ -353,7 +353,7 @@ class ToolchainManager(private val context: Context) {
                         }
                         entry.isFile -> {
                             output.parentFile?.mkdirs()
-                            require(!output.exists()) { "Duplicate archive entry: \${entry.name}" }
+                            require(!output.exists()) { "Duplicate archive entry: ${entry.name}" }
                             FileOutputStream(output).use { target ->
                                 val buffer = ByteArray(64 * 1024)
                                 while (true) {
@@ -419,7 +419,7 @@ class ToolchainManager(private val context: Context) {
 
     private fun testCompiler(compiler: File) {
         require(compiler.isFile && compiler.canExecute()) {
-            "The extracted ARM32 compiler is missing or not executable: \${compiler.name}"
+            "The extracted ARM32 compiler is missing or not executable: ${compiler.name}"
         }
         val process = ProcessBuilder(compiler.absolutePath, "--version")
             .directory(compiler.parentFile)
@@ -434,11 +434,11 @@ class ToolchainManager(private val context: Context) {
         val finished = process.waitFor(45, TimeUnit.SECONDS)
         if (!finished) {
             process.destroyForcibly()
-            throw IllegalStateException("\${compiler.name} did not start within 45 seconds.")
+            throw IllegalStateException("${compiler.name} did not start within 45 seconds.")
         }
         val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
         require(process.exitValue() == 0) {
-            "\${compiler.name} could not run on this Android device: " +
+            "${compiler.name} could not run on this Android device: " +
                 output.take(900)
         }
     }
