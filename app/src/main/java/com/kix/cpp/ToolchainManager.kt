@@ -2,6 +2,7 @@ package com.kix.cpp
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -177,8 +178,98 @@ class ToolchainManager(private val context: Context) {
         val staging = File(context.filesDir, "kix-toolchain.installing")
         deleteRecursively(staging)
         staging.mkdirs()
-        extractZipSafely(input, staging, maxBundleBytes)
+        try {
+            extractZipSafely(input, staging, maxBundleBytes)
+            return installExtractedToolchain(staging)
+        } catch (error: Exception) {
+            deleteRecursively(staging)
+            throw error
+        }
+    }
 
+    fun importToolchainFolder(uri: Uri): File {
+        val staging = File(context.filesDir, "kix-toolchain.installing")
+        deleteRecursively(staging)
+        staging.mkdirs()
+        try {
+            val treeId = DocumentsContract.getTreeDocumentId(uri)
+            val counter = FolderCopyCounter()
+            copyDocumentTree(uri, treeId, staging, 0, counter)
+            require(counter.files > 0) { "The selected folder is empty." }
+            return installExtractedToolchain(staging)
+        } catch (error: Exception) {
+            deleteRecursively(staging)
+            throw error
+        }
+    }
+
+    private data class FolderCopyCounter(var bytes: Long = 0L, var files: Int = 0)
+
+    private fun copyDocumentTree(
+        treeUri: Uri,
+        parentDocumentId: String,
+        destination: File,
+        depth: Int,
+        counter: FolderCopyCounter
+    ) {
+        require(depth <= 48) { "The selected folder is nested too deeply." }
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocumentId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
+            ?: throw IllegalStateException("Android could not read the selected folder.")
+        cursor.use {
+            val idColumn = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameColumn = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeColumn = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (it.moveToNext()) {
+                counter.files++
+                require(counter.files <= 100000) { "The selected folder contains too many entries." }
+                val documentId = it.getString(idColumn)
+                val name = it.getString(nameColumn) ?: ""
+                val mime = it.getString(mimeColumn) ?: "application/octet-stream"
+                require(name.isNotBlank() && name != "." && name != ".." &&
+                    !name.contains('/') && !name.contains('\\')) {
+                    "The selected folder contains an unsafe file name."
+                }
+                val output = File(destination, name)
+                val destinationRoot = destination.canonicalPath + File.separator
+                require(output.canonicalPath.startsWith(destinationRoot)) {
+                    "A selected file points outside the import folder."
+                }
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    require(!output.exists() || output.isDirectory) { "Duplicate folder name: " + name }
+                    output.mkdirs()
+                    copyDocumentTree(treeUri, documentId, output, depth + 1, counter)
+                } else {
+                    require(!output.exists()) { "Duplicate entry name: " + name }
+                    val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+                    val input = context.contentResolver.openInputStream(documentUri)
+                        ?: throw IllegalStateException("Cannot read selected file: " + name)
+                    input.use { source ->
+                        FileOutputStream(output).use { target ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val count = source.read(buffer)
+                                if (count < 0) break
+                                if (count == 0) continue
+                                counter.bytes += count
+                                require(counter.bytes <= maxBundleBytes) {
+                                    "The selected Clang folder exceeds the allowed 1.8 GB size."
+                                }
+                                target.write(buffer, 0, count)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun installExtractedToolchain(staging: File): File {
         val payload = File(staging, "usr").takeIf { it.isDirectory } ?: staging
         val compilerFile = File(payload, "bin/clang++")
         val cCompilerFile = File(payload, "bin/clang")

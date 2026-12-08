@@ -35,7 +35,9 @@ The **Build KIX Clang and Clangd Toolchains** workflow builds complete Termux-co
 
 Each archive contains a `usr/` runtime tree rather than single ELF files: Clang/Clangd executables, their shared libraries, libc++ runtime and headers, Clang resource headers, linker tools, Android headers and sysroot files. The build patches the Termux prefix to `/data/data/com.kix.cpp/files/usr`, which is KIX's app-private prefix.
 
-KIX publishes ARM32 and ARM64 toolchain ZIPs as fixed GitHub Release assets. The app selects the correct ABI and automatically downloads and installs Clang/Clang++, libc++, Android headers and sysroot the first time you press **Run** or **Build**. Manual ZIP import remains available only as an advanced fallback.
+KIX publishes ARM32 and ARM64 toolchain ZIPs as fixed GitHub Release assets. The app selects the correct ABI and automatically downloads and installs Clang/Clang++, libc++, Android headers and sysroot the first time you press **Run** or **Build**.
+
+You can also tap the dedicated **Clang** button and choose **Select Clang folder from device**. KIX copies the complete runtime tree into its private app storage, validates the compiler architecture, C/C++ headers, Clangd, libc++ and Android sysroot, then uses that local copy for subsequent builds. The selected source folder can be removed after import. A complete toolchain ZIP can also be imported from the same Clang Manager. After a successful import, compiling and running C/C++ sources does not require an Internet connection.
 
 KIX detects its actual process ABI; it does not select the bundle based only on the phone CPU. A phone with a 64-bit-capable processor but a 32-bit Android OS must import the ARM32 `arm` archive. Do not import the ARM64 archive into a 32-bit app process.
 

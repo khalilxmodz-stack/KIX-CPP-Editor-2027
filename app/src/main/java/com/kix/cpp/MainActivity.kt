@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -69,6 +70,7 @@ class MainActivity : Activity() {
     private val chooseGdb = 1007
     private val chooseRaylibSdk = 1008
     private val chooseToolchainBundle = 1009
+    private val chooseClangFolder = 1011
 
     companion object {
         init { System.loadLibrary("kix_engine") }
@@ -115,6 +117,7 @@ class MainActivity : Activity() {
             textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        header.addView(toolButton("Clang") { showClangManager() })
         header.addView(toolButton("▶ RUN") { runCurrentCode() }.apply {
             textSize = 12f
             setTextColor(Color.WHITE)
@@ -1313,8 +1316,46 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun showClangManager() {
+        val state = if (tools.isToolchainReady()) "Installed and ready for offline use."
+            else "No complete local Clang toolchain is installed."
+        val options = arrayOf(
+            "Select Clang folder from device",
+            "Import complete Clang ZIP package",
+            "Download Clang package (Internet required)",
+            "Show installed toolchain information"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("KIX Clang Manager")
+            .setMessage(state + "\n\nLocal prefix:\n" + tools.prefixDirectory.absolutePath +
+                "\n\nAfter installation, RUN and Build use this local copy without Internet.")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> chooseClangFolder()
+                    1 -> chooseToolchainBundleArchive()
+                    2 -> ensureRequiredTools(activeProject()) { setStatus("Clang is ready for offline use") }
+                    3 -> AlertDialog.Builder(this)
+                        .setTitle("Clang status")
+                        .setMessage(tools.summary() + "\n\nPrefix: " + tools.prefixDirectory.absolutePath)
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun chooseClangFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, chooseClangFolder)
+    }
+
     private fun showToolchainMenu() {
         val items = arrayOf(
+            "Open Clang Manager",
             "Download and install required tools automatically",
             "Import clang++ executable",
             "Import clangd language server",
@@ -1330,16 +1371,17 @@ class MainActivity : Activity() {
             .setTitle("Toolchain · ${tools.summary()}")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> ensureRequiredTools(activeProject()) { setStatus("Development tools are ready") }
-                    1 -> chooseToolFile("clang++", chooseCompiler)
-                    2 -> chooseToolFile("clangd", chooseClangd)
-                    3 -> chooseToolFile("cmake", chooseCmake)
-                    4 -> chooseToolFile("ninja", chooseNinja)
-                    5 -> chooseRaylibSdkArchive()
-                    6 -> createRaylibProject(false)
-                    7 -> createRaylibProject(true)
+                    0 -> showClangManager()
+                    1 -> ensureRequiredTools(activeProject()) { setStatus("Development tools are ready") }
+                    2 -> chooseToolFile("clang++", chooseCompiler)
+                    3 -> chooseToolFile("clangd", chooseClangd)
+                    4 -> chooseToolFile("cmake", chooseCmake)
+                    5 -> chooseToolFile("ninja", chooseNinja)
+                    6 -> chooseRaylibSdkArchive()
+                    7 -> createRaylibProject(false)
                     8 -> createRaylibProject(true)
-                    9 -> chooseToolchainBundleArchive()
+                    9 -> createRaylibProject(true)
+                    10 -> chooseToolchainBundleArchive()
                 }
             }
             .setNegativeButton("Close", null)
@@ -1403,6 +1445,47 @@ class MainActivity : Activity() {
         }
         if (resultCode != Activity.RESULT_OK) return
         val uri = data?.data ?: return
+
+        if (requestCode == chooseClangFolder) {
+            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            try {
+                contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+                // Some document providers issue only a temporary read grant; importing is completed immediately.
+            }
+            clangdClient?.close()
+            val progress = ProgressDialog(this).apply {
+                setMessage("Copying and validating the selected Clang folder…")
+                setProgressStyle(ProgressDialog.STYLE_SPINNER)
+                setCancelable(false)
+                show()
+            }
+            worker.execute {
+                try {
+                    val installed = tools.importToolchainFolder(uri)
+                    mainHandler.post {
+                        progress.dismiss()
+                        appendTerminal("Clang folder copied into the app-private offline toolchain: ${installed.absolutePath}\n")
+                        appendTerminal("The selected external folder is no longer needed.\n")
+                        setStatus(tools.summary())
+                        startClangdIfAvailable()
+                    }
+                } catch (error: Exception) {
+                    mainHandler.post {
+                        progress.dismiss()
+                        val message = error.message ?: "Unknown import error"
+                        appendTerminal("Clang folder import failed: " + message + "\n")
+                        setStatus("Clang import failed")
+                        AlertDialog.Builder(this)
+                            .setTitle("Could not install Clang folder")
+                            .setMessage(message)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+            return
+        }
 
         if (requestCode == chooseToolchainBundle) {
             clangdClient?.close()
