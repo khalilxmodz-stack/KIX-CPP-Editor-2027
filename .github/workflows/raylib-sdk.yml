@@ -1,0 +1,40 @@
+name: Build Raylib Android SDK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/build-raylib-android-sdk.sh"
+      - ".github/workflows/raylib-sdk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-raylib-sdk:
+    name: Build Raylib for ARM32 and ARM64
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+
+      - name: Build Raylib static libraries
+        env:
+          ANDROID_NDK: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: bash tools/build-raylib-android-sdk.sh
+
+      - name: Upload Raylib SDK ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: KIX-Raylib-Android-SDK-6.2
+          path: dist/raylib-android-sdk.zip
+          if-no-files-found: error
+          retention-days: 30
