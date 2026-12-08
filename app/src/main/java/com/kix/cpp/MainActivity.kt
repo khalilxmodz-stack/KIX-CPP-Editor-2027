@@ -33,6 +33,8 @@ class MainActivity : Activity() {
     private lateinit var terminalOutput: TextView
     private lateinit var terminalInput: EditText
     private lateinit var fileLabel: TextView
+    private lateinit var explorerPanel: LinearLayout
+    private lateinit var explorerList: LinearLayout
     private lateinit var tabsBar: LinearLayout
     private lateinit var problemsPanel: LinearLayout
     private lateinit var problemsOutput: TextView
@@ -121,7 +123,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(8), dp(7), dp(8), dp(7))
         }
-        toolbar.addView(toolButton("Files") { showProjectExplorer() })
+        toolbar.addView(toolButton("Explorer") { showProjectExplorer() })
         toolbar.addView(toolButton("New") { createNewFile() })
         toolbar.addView(toolButton("Open") { openDocument() })
         toolbar.addView(toolButton("Save") { saveDocument() })
@@ -160,6 +162,32 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.rgb(16, 20, 29))
         }
+        explorerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.rgb(20, 27, 39))
+            setPadding(dp(6), dp(6), dp(6), dp(4))
+        }
+        val explorerHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        explorerHeader.addView(TextView(this).apply {
+            text = "EXPLORER"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(124, 164, 213))
+        }, LinearLayout.LayoutParams(0, dp(34), 1f))
+        explorerHeader.addView(toolButton("+") { createNewFile() })
+        explorerPanel.addView(explorerHeader)
+        explorerList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val explorerScroll = ScrollView(this)
+        explorerScroll.addView(explorerList)
+        explorerPanel.addView(explorerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        editorArea.addView(explorerPanel, LinearLayout.LayoutParams(dp(154), -1))
+
         gutter = TextView(this).apply {
             text = "1"
             textSize = 13f
@@ -526,6 +554,7 @@ class MainActivity : Activity() {
             fileLabel.text = currentName
             setEditorText(content)
             renderTabs()
+            refreshProjectExplorer()
             startClangdIfAvailable()
             setStatus("Opened $currentName")
         } catch (error: Exception) {
@@ -534,6 +563,13 @@ class MainActivity : Activity() {
     }
 
     private fun showProjectExplorer() {
+        explorerPanel.visibility = if (explorerPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        if (explorerPanel.visibility == View.VISIBLE) refreshProjectExplorer()
+    }
+
+    private fun refreshProjectExplorer() {
+        if (!::explorerList.isInitialized) return
+        explorerList.removeAllViews()
         val root = activeProject()
         val files = root.walkTopDown()
             .filter { it.isFile }
@@ -542,24 +578,29 @@ class MainActivity : Activity() {
             .sortedBy { it.relativeTo(root).invariantSeparatorsPath.lowercase() }
             .take(300)
             .toList()
-        val labels = files.map { it.relativeTo(root).invariantSeparatorsPath }.toTypedArray()
         if (files.isEmpty()) {
-            AlertDialog.Builder(this)
-                .setTitle("Project Explorer")
-                .setMessage("This project has no files yet.")
-                .setPositiveButton("New file") { _, _ -> createNewFile() }
-                .setNeutralButton("Raylib 2D") { _, _ -> createRaylibProject(false) }
-                .setNegativeButton("Close", null)
-                .show()
+            explorerList.addView(TextView(this).apply {
+                text = "No files yet"
+                textSize = 11f
+                setTextColor(Color.rgb(145, 160, 181))
+                setPadding(dp(8), dp(10), dp(4), dp(8))
+            })
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Project Explorer · ${root.name}")
-            .setItems(labels) { _, which -> openProjectFile(files[which]) }
-            .setNeutralButton("New file") { _, _ -> createNewFile() }
-            .setPositiveButton("Raylib 2D") { _, _ -> createRaylibProject(false) }
-            .setNegativeButton("Close", null)
-            .show()
+        files.forEach { file ->
+            val relative = file.relativeTo(root).invariantSeparatorsPath
+            explorerList.addView(TextView(this).apply {
+                text = relative
+                textSize = 11f
+                maxLines = 2
+                setTextColor(if (relative == currentName) Color.WHITE else Color.rgb(174, 188, 207))
+                setPadding(dp(7), dp(9), dp(3), dp(9))
+                setBackgroundColor(
+                    if (relative == currentName) Color.rgb(43, 61, 83) else Color.TRANSPARENT
+                )
+                setOnClickListener { openProjectFile(file) }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
     }
 
     private fun createNewFile() {
@@ -591,6 +632,7 @@ class MainActivity : Activity() {
                 fileLabel.text = name
                 setEditorText("")
                 renderTabs()
+                refreshProjectExplorer()
                 startClangdIfAvailable()
                 setStatus("Created $name")
             }
@@ -649,6 +691,7 @@ class MainActivity : Activity() {
         fileLabel.text = "$projectName/$currentName"
         setEditorText(source.readText(Charsets.UTF_8))
         renderTabs()
+        refreshProjectExplorer()
         startClangdIfAvailable()
     }
 
