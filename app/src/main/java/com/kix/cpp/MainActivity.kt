@@ -72,7 +72,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(16, 20, 29)
         buildInterface()
         setEditorText(
-            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\\n\";\n    return 0;\n}\n"
+            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
         )
         status.text = tools.summary()
         appendTerminal("KIX C++ Editor 0.2.0\n")
