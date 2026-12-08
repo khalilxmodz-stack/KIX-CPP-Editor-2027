@@ -231,7 +231,9 @@ class ToolchainManager(private val context: Context) {
         }
         val source = context.contentResolver.openInputStream(uri)
             ?: throw IllegalStateException("Android could not open the selected .tar.xz file.")
-        return source.use { installAndroidNdkTarXz(it) }
+        return source.use { input ->
+            installAndroidNdkTarXz(BufferedInputStream(input, 32 * 1024))
+        }
     }
 
     private fun installAndroidNdkTarXz(source: InputStream): File {
@@ -288,10 +290,18 @@ class ToolchainManager(private val context: Context) {
             }
             deleteRecursively(backup)
             return ndkToolchainDirectory
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             deleteRecursively(extraction)
             deleteRecursively(candidate)
-            throw error
+            if (error is OutOfMemoryError) {
+                throw IllegalStateException(
+                    "The archive needs more memory than Android allows for KIX. " +
+                        "No toolchain was installed. Close other apps and retry, or use a smaller-dictionary NDK archive.",
+                    error
+                )
+            }
+            if (error is Exception) throw error
+            throw IllegalStateException("Unexpected error while importing the NDK archive.", error)
         }
     }
 
@@ -309,8 +319,9 @@ class ToolchainManager(private val context: Context) {
         var extractedBytes = 0L
         var entryCount = 0
         val rootPath = destination.toPath().toAbsolutePath().normalize()
-        // The Apex archive uses a 256 MiB XZ dictionary. Allow headroom while bounding decoder memory.
-        XZInputStream(BufferedInputStream(source), 512 * 1024).use { xz ->
+        // Keep the XZ decoder below Android's per-app memory ceiling on low-RAM phones.
+        // A large decoder limit can make liblzma allocate hundreds of MiB and get the process killed.
+        XZInputStream(BufferedInputStream(source), 96 * 1024).use { xz ->
             TarArchiveInputStream(xz).use { tar ->
                 while (true) {
                     val entry = tar.nextTarEntry ?: break
