@@ -61,7 +61,7 @@ class RaylibGameBuilder(
         val log = StringBuilder()
 
         val compileMain = listOf(
-            compiler.absolutePath, "--target=" + target, "--sysroot=" + tools.sysrootDirectory.absolutePath,
+            compiler.absolutePath, "--target=" + target, "--sysroot=" + tools.prefixDirectory.absolutePath,
             "-std=c++17", "-O2", "-DNDEBUG", "-fPIC", "-DPLATFORM_ANDROID",
             "-DGRAPHICS_API_OPENGL_ES2", "-stdlib=libc++",
             "-I" + File(sdk, "include").absolutePath,
@@ -73,7 +73,7 @@ class RaylibGameBuilder(
         log.append(run(compileMain, projectRoot))
         val clang = tools.cCompiler() ?: compiler
         val compileGlue = listOf(
-            clang.absolutePath, "--target=" + target, "--sysroot=" + tools.sysrootDirectory.absolutePath,
+            clang.absolutePath, "--target=" + target, "--sysroot=" + tools.prefixDirectory.absolutePath,
             "-x", "c", "-std=c11", "-O2", "-fPIC",
             "-I" + glueInclude.absolutePath,
             "-I" + tools.includeDirectory.absolutePath,
@@ -81,7 +81,7 @@ class RaylibGameBuilder(
         )
         log.append(run(compileGlue, projectRoot))
         val link = listOf(
-            compiler.absolutePath, "--target=" + target, "--sysroot=" + tools.sysrootDirectory.absolutePath,
+            compiler.absolutePath, "--target=" + target, "--sysroot=" + tools.prefixDirectory.absolutePath,
             "-shared", "-stdlib=libc++", "-Wl,-soname,libmain.so", "-Wl,-u,ANativeActivity_onCreate",
             "-Wl,--wrap=fopen", "-Wl,--no-undefined", mainObject.absolutePath, glueObject.absolutePath,
             raylibArchive.absolutePath, "-L" + tools.libraryDirectory.absolutePath,
