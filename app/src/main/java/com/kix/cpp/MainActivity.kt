@@ -64,13 +64,13 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(16, 20, 29)
         buildInterface()
         setEditorText(
-            "#include <iostream>\\n\\nint main() {\\n    std::cout << \\"Hello from KIX C++ Editor!\\\\n\\";\\n    return 0;\\n}\\n"
+            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
         )
         status.text = tools.summary()
-        appendTerminal("KIX C++ Editor 0.1.0\\n")
-        appendTerminal(nativeEngineInfo() + "\\n")
-        appendTerminal("Projects: " + tools.projectDirectory.absolutePath + "\\n")
-        appendTerminal("Install Android-compatible clang++ and clangd from Toolchain to enable them.\\n")
+        appendTerminal("KIX C++ Editor 0.1.0\n")
+        appendTerminal(nativeEngineInfo() + "\n")
+        appendTerminal("Projects: " + tools.projectDirectory.absolutePath + "\n")
+        appendTerminal("Install Android-compatible clang++ and clangd from Toolchain to enable them.\n")
         startClangdIfAvailable()
     }
 
@@ -251,8 +251,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateLineNumbers() {
-        val lineCount = editor.text.toString().count { it == '\\n' } + 1
-        gutter.text = (1..lineCount).joinToString("\\n")
+        val lineCount = editor.text.toString().count { it == '\n' } + 1
+        gutter.text = (1..lineCount).joinToString("\n")
     }
 
     private fun scheduleLanguageServerChange() {
@@ -301,8 +301,8 @@ class MainActivity : Activity() {
         }
         val cursor = editor.selectionStart.coerceAtLeast(0)
         val beforeCursor = editor.text.substring(0, cursor)
-        val line = beforeCursor.count { it == '\\n' }
-        val character = beforeCursor.substringAfterLast('\\n').length
+        val line = beforeCursor.count { it == '\n' }
+        val character = beforeCursor.substringAfterLast('\n').length
         client.complete(editorFileUri(), line, character) { remote ->
             mainHandler.post {
                 val merged = (remote + local).distinct().take(35)
@@ -363,7 +363,7 @@ class MainActivity : Activity() {
             setStatus("Saved $currentName")
         } catch (error: Exception) {
             setStatus("Save failed: ${error.message}")
-            appendTerminal("Save failed: ${error.message}\\n")
+            appendTerminal("Save failed: ${error.message}\n")
         }
     }
 
@@ -398,13 +398,13 @@ class MainActivity : Activity() {
         val compiler = tools.compiler()
         if (compiler == null) {
             toggleTerminal(true)
-            appendTerminal("BUILD BLOCKED: clang++ is not installed.\\n")
-            appendTerminal("Use Toolchain → Install clang++ and select an Android-compatible ELF executable.\\n")
+            appendTerminal("BUILD BLOCKED: clang++ is not installed.\n")
+            appendTerminal("Use Toolchain → Install clang++ and select an Android-compatible ELF executable.\n")
             setStatus("Compiler missing — install clang++")
             return
         }
         toggleTerminal(true)
-        appendTerminal("\\n$ clang++ ${source.name}\\n")
+        appendTerminal("\n$ clang++ ${source.name}\n")
         setStatus("Building ${source.name}…")
         worker.execute {
             try {
@@ -425,12 +425,12 @@ class MainActivity : Activity() {
                 val exitCode = process.waitFor()
                 mainHandler.post {
                     appendTerminal(output.ifBlank {
-                        if (exitCode == 0) "Build completed.\\n" else "Compiler returned no output.\\n"
+                        if (exitCode == 0) "Build completed.\n" else "Compiler returned no output.\n"
                     })
                     if (exitCode == 0 && binary.isFile) {
                         outputBinary = binary
                         setStatus("Build succeeded: ${binary.name}")
-                        appendTerminal("Output: ${binary.absolutePath}\\n")
+                        appendTerminal("Output: ${binary.absolutePath}\n")
                     } else {
                         setStatus("Build failed (exit $exitCode)")
                         outputBinary = null
@@ -439,7 +439,7 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 mainHandler.post {
                     setStatus("Build error: ${error.message}")
-                    appendTerminal("Build error: ${error.message}\\n")
+                    appendTerminal("Build error: ${error.message}\n")
                 }
             }
         }
@@ -449,12 +449,12 @@ class MainActivity : Activity() {
         val binary = outputBinary
         if (binary == null || !binary.exists()) {
             toggleTerminal(true)
-            appendTerminal("No build output. Build the current file first.\\n")
+            appendTerminal("No build output. Build the current file first.\n")
             setStatus("Nothing to run")
             return
         }
         toggleTerminal(true)
-        appendTerminal("\\n$ ${binary.name}\\n")
+        appendTerminal("\n$ ${binary.name}\n")
         worker.execute {
             try {
                 binary.setExecutable(true, true)
@@ -466,12 +466,12 @@ class MainActivity : Activity() {
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 mainHandler.post {
-                    appendTerminal(output + "\\n[process exited: $exitCode]\\n")
+                    appendTerminal(output + "\n[process exited: $exitCode]\n")
                     setStatus("Program finished (exit $exitCode)")
                 }
             } catch (error: Exception) {
                 mainHandler.post {
-                    appendTerminal("Run error: ${error.message}\\n")
+                    appendTerminal("Run error: ${error.message}\n")
                     setStatus("Could not run program")
                 }
             }
@@ -482,7 +482,7 @@ class MainActivity : Activity() {
         val command = terminalInput.text.toString().trim()
         if (command.isEmpty()) return
         terminalInput.text.clear()
-        appendTerminal("\\n$ $command\\n")
+        appendTerminal("\n$ $command\n")
         worker.execute {
             try {
                 val process = ProcessBuilder("/system/bin/sh", "-c", command)
@@ -493,11 +493,11 @@ class MainActivity : Activity() {
                 val output = process.inputStream.bufferedReader().use { it.readText() }
                 val exitCode = process.waitFor()
                 mainHandler.post {
-                    appendTerminal(output + if (output.endsWith("\\n") || output.isEmpty()) "" else "\\n")
-                    appendTerminal("[exit $exitCode]\\n")
+                    appendTerminal(output + if (output.endsWith("\n") || output.isEmpty()) "" else "\n")
+                    appendTerminal("[exit $exitCode]\n")
                 }
             } catch (error: Exception) {
-                mainHandler.post { appendTerminal("Terminal error: ${error.message}\\n") }
+                mainHandler.post { appendTerminal("Terminal error: ${error.message}\n") }
             }
         }
     }
@@ -569,13 +569,13 @@ class MainActivity : Activity() {
                     try {
                         val installed = tools.installFromUri(uri, name)
                         mainHandler.post {
-                            appendTerminal("Installed ${installed.name} (${installed.length()} bytes)\\n")
+                            appendTerminal("Installed ${installed.name} (${installed.length()} bytes)\n")
                             setStatus(tools.summary())
                             if (name == "clangd") startClangdIfAvailable()
                         }
                     } catch (error: Exception) {
                         mainHandler.post {
-                            appendTerminal("Tool installation failed: ${error.message}\\n")
+                            appendTerminal("Tool installation failed: ${error.message}\n")
                             setStatus("Tool installation failed")
                         }
                     }
