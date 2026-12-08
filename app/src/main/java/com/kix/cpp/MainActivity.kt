@@ -168,7 +168,7 @@ class MainActivity : Activity() {
 
         val workspace = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(uiColor(uiColor(Color.rgb(15, 19, 27))))
+            setBackgroundColor(uiColor(Color.rgb(15, 19, 27)))
         }
 
         val editorArea = LinearLayout(this).apply {
@@ -187,8 +187,8 @@ class MainActivity : Activity() {
         editorArea.addView(gutter, LinearLayout.LayoutParams(dp(38), -1))
         editor = CodeEditor(this)
         editor.textSize = editorFontSizeSp
-        editor.setTextColor(uiColor(uiColor(Color.rgb(221, 229, 240))))
-        editor.setHintTextColor(uiColor(uiColor(Color.rgb(104, 117, 137))))
+        editor.setTextColor(uiColor(Color.rgb(221, 229, 240)))
+        editor.setHintTextColor(uiColor(Color.rgb(104, 117, 137)))
         editor.hint = "Start writing C++…"
         editor.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -389,7 +389,7 @@ class MainActivity : Activity() {
         val fontLabel = TextView(this).apply {
             text = "Code text size: ${editorFontSizeSp.toInt()} sp"
             textSize = 14f
-            setTextColor(uiColor(uiColor(Color.rgb(231, 239, 250))))
+            setTextColor(uiColor(Color.rgb(231, 239, 250)))
         }
         content.addView(fontLabel)
         val fontSeek = SeekBar(this).apply {
@@ -414,7 +414,7 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply {
             text = "Changes are saved automatically."
             textSize = 11f
-            setTextColor(uiColor(uiColor(Color.rgb(151, 166, 188))))
+            setTextColor(uiColor(Color.rgb(151, 166, 188)))
             setPadding(0, dp(8), 0, 0)
         })
         AlertDialog.Builder(this)
@@ -459,50 +459,50 @@ class MainActivity : Activity() {
         if (selectedTheme == "Dark") return color
         if (selectedTheme == "Light") {
             return when (color) {
-                uiColor(Color.rgb(16, 20, 29)) -> uiColor(Color.rgb(241, 245, 251))
-                uiColor(Color.rgb(15, 19, 27)) -> uiColor(Color.rgb(247, 249, 253))
-                uiColor(Color.rgb(24, 29, 39)) -> uiColor(Color.rgb(232, 238, 247))
-                uiColor(Color.rgb(27, 112, 190)) -> uiColor(Color.rgb(24, 105, 184))
-                uiColor(Color.rgb(31, 37, 49)) -> uiColor(Color.rgb(222, 230, 241))
-                uiColor(Color.rgb(21, 26, 36)) -> uiColor(Color.rgb(235, 240, 248))
-                uiColor(Color.rgb(151, 166, 188)) -> uiColor(Color.rgb(77, 92, 115))
-                uiColor(Color.rgb(18, 23, 32)) -> uiColor(Color.rgb(242, 245, 250))
-                uiColor(Color.rgb(142, 158, 180)) -> uiColor(Color.rgb(81, 96, 118))
-                uiColor(Color.rgb(206, 218, 235)) -> uiColor(Color.rgb(42, 58, 80))
-                uiColor(Color.rgb(47, 61, 80)) -> uiColor(Color.rgb(160, 177, 199))
-                uiColor(Color.rgb(91, 105, 129)) -> uiColor(Color.rgb(92, 107, 131))
-                uiColor(Color.rgb(19, 24, 34)) -> uiColor(Color.rgb(229, 235, 243))
-                uiColor(Color.rgb(111, 179, 255)) -> uiColor(Color.rgb(25, 103, 181))
-                uiColor(Color.rgb(190, 201, 219)) -> uiColor(Color.rgb(50, 64, 86))
-                uiColor(Color.rgb(31, 39, 52)) -> uiColor(Color.rgb(224, 231, 241))
-                uiColor(Color.rgb(235, 174, 95)) -> uiColor(Color.rgb(155, 91, 24))
-                uiColor(Color.rgb(228, 237, 250)) -> uiColor(Color.rgb(31, 49, 73))
-                uiColor(Color.rgb(43, 91, 145)) -> uiColor(Color.rgb(36, 105, 173))
-                uiColor(Color.rgb(121, 137, 160)) -> uiColor(Color.rgb(106, 120, 142))
-                uiColor(Color.rgb(137, 191, 255)) -> uiColor(Color.rgb(25, 103, 184))
-                uiColor(Color.rgb(212, 179, 126)) -> uiColor(Color.rgb(137, 91, 34))
-                uiColor(Color.rgb(183, 194, 212)) -> uiColor(Color.rgb(55, 69, 91))
-                uiColor(Color.rgb(39, 47, 62)) -> uiColor(Color.rgb(215, 225, 239))
-                uiColor(Color.rgb(229, 239, 254)) -> uiColor(Color.rgb(29, 50, 75))
-                uiColor(Color.rgb(144, 157, 179)) -> uiColor(Color.rgb(88, 102, 125))
-                uiColor(Color.rgb(224, 235, 249)) -> uiColor(Color.rgb(29, 50, 75))
-                uiColor(Color.rgb(44, 60, 82)) -> uiColor(Color.rgb(41, 62, 93))
+                Color.rgb(16, 20, 29) -> Color.rgb(241, 245, 251)
+                Color.rgb(15, 19, 27) -> Color.rgb(247, 249, 253)
+                Color.rgb(24, 29, 39) -> Color.rgb(232, 238, 247)
+                Color.rgb(27, 112, 190) -> Color.rgb(24, 105, 184)
+                Color.rgb(31, 37, 49) -> Color.rgb(222, 230, 241)
+                Color.rgb(21, 26, 36) -> Color.rgb(235, 240, 248)
+                Color.rgb(151, 166, 188) -> Color.rgb(77, 92, 115)
+                Color.rgb(18, 23, 32) -> Color.rgb(242, 245, 250)
+                Color.rgb(142, 158, 180) -> Color.rgb(81, 96, 118)
+                Color.rgb(206, 218, 235) -> Color.rgb(42, 58, 80)
+                Color.rgb(47, 61, 80) -> Color.rgb(160, 177, 199)
+                Color.rgb(91, 105, 129) -> Color.rgb(92, 107, 131)
+                Color.rgb(19, 24, 34) -> Color.rgb(229, 235, 243)
+                Color.rgb(111, 179, 255) -> Color.rgb(25, 103, 181)
+                Color.rgb(190, 201, 219) -> Color.rgb(50, 64, 86)
+                Color.rgb(31, 39, 52) -> Color.rgb(224, 231, 241)
+                Color.rgb(235, 174, 95) -> Color.rgb(155, 91, 24)
+                Color.rgb(228, 237, 250) -> Color.rgb(31, 49, 73)
+                Color.rgb(43, 91, 145) -> Color.rgb(36, 105, 173)
+                Color.rgb(121, 137, 160) -> Color.rgb(106, 120, 142)
+                Color.rgb(137, 191, 255) -> Color.rgb(25, 103, 184)
+                Color.rgb(212, 179, 126) -> Color.rgb(137, 91, 34)
+                Color.rgb(183, 194, 212) -> Color.rgb(55, 69, 91)
+                Color.rgb(39, 47, 62) -> Color.rgb(215, 225, 239)
+                Color.rgb(229, 239, 254) -> Color.rgb(29, 50, 75)
+                Color.rgb(144, 157, 179) -> Color.rgb(88, 102, 125)
+                Color.rgb(224, 235, 249) -> Color.rgb(29, 50, 75)
+                Color.rgb(44, 60, 82) -> Color.rgb(41, 62, 93)
                 else -> color
             }
         }
         return when (color) {
-            uiColor(Color.rgb(16, 20, 29)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(5, 11, 22)) else uiColor(Color.rgb(7, 18, 34))
-            uiColor(Color.rgb(15, 19, 27)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(7, 12, 23)) else uiColor(Color.rgb(8, 20, 38))
-            uiColor(Color.rgb(24, 29, 39)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(14, 22, 37)) else uiColor(Color.rgb(13, 31, 55))
-            uiColor(Color.rgb(27, 112, 190)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(35, 115, 196)) else uiColor(Color.rgb(35, 137, 222))
-            uiColor(Color.rgb(31, 37, 49)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(16, 25, 42)) else uiColor(Color.rgb(17, 40, 70))
-            uiColor(Color.rgb(21, 26, 36)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(11, 18, 32)) else uiColor(Color.rgb(10, 25, 46))
-            uiColor(Color.rgb(18, 23, 32)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(10, 17, 30)) else uiColor(Color.rgb(9, 24, 44))
-            uiColor(Color.rgb(19, 24, 34)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(12, 20, 35)) else uiColor(Color.rgb(11, 28, 50))
-            uiColor(Color.rgb(39, 47, 62)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(22, 34, 55)) else uiColor(Color.rgb(22, 52, 88))
-            uiColor(Color.rgb(47, 61, 80)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(36, 53, 79)) else uiColor(Color.rgb(31, 73, 111))
-            uiColor(Color.rgb(43, 91, 145)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(24, 69, 117)) else uiColor(Color.rgb(22, 88, 151))
-            uiColor(Color.rgb(44, 60, 82)) -> if (selectedTheme == "Midnight") uiColor(Color.rgb(31, 51, 78)) else uiColor(Color.rgb(22, 60, 100))
+            Color.rgb(16, 20, 29) -> if (selectedTheme == "Midnight") Color.rgb(5, 11, 22) else Color.rgb(7, 18, 34)
+            Color.rgb(15, 19, 27) -> if (selectedTheme == "Midnight") Color.rgb(7, 12, 23) else Color.rgb(8, 20, 38)
+            Color.rgb(24, 29, 39) -> if (selectedTheme == "Midnight") Color.rgb(14, 22, 37) else Color.rgb(13, 31, 55)
+            Color.rgb(27, 112, 190) -> if (selectedTheme == "Midnight") Color.rgb(35, 115, 196) else Color.rgb(35, 137, 222)
+            Color.rgb(31, 37, 49) -> if (selectedTheme == "Midnight") Color.rgb(16, 25, 42) else Color.rgb(17, 40, 70)
+            Color.rgb(21, 26, 36) -> if (selectedTheme == "Midnight") Color.rgb(11, 18, 32) else Color.rgb(10, 25, 46)
+            Color.rgb(18, 23, 32) -> if (selectedTheme == "Midnight") Color.rgb(10, 17, 30) else Color.rgb(9, 24, 44)
+            Color.rgb(19, 24, 34) -> if (selectedTheme == "Midnight") Color.rgb(12, 20, 35) else Color.rgb(11, 28, 50)
+            Color.rgb(39, 47, 62) -> if (selectedTheme == "Midnight") Color.rgb(22, 34, 55) else Color.rgb(22, 52, 88)
+            Color.rgb(47, 61, 80) -> if (selectedTheme == "Midnight") Color.rgb(36, 53, 79) else Color.rgb(31, 73, 111)
+            Color.rgb(43, 91, 145) -> if (selectedTheme == "Midnight") Color.rgb(24, 69, 117) else Color.rgb(22, 88, 151)
+            Color.rgb(44, 60, 82) -> if (selectedTheme == "Midnight") Color.rgb(31, 51, 78) else Color.rgb(22, 60, 100)
             else -> color
         }
     }
