@@ -1377,9 +1377,9 @@ class MainActivity : Activity() {
                     3 -> chooseToolFile("clangd", chooseClangd)
                     4 -> chooseToolFile("cmake", chooseCmake)
                     5 -> chooseToolFile("ninja", chooseNinja)
-                    6 -> chooseRaylibSdkArchive()
-                    7 -> createRaylibProject(false)
-                    8 -> createRaylibProject(true)
+                    6 -> chooseToolFile("gdb", chooseGdb)
+                    7 -> chooseRaylibSdkArchive()
+                    8 -> createRaylibProject(false)
                     9 -> createRaylibProject(true)
                     10 -> chooseToolchainBundleArchive()
                 }
