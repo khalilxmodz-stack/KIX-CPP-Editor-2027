@@ -41,7 +41,7 @@ changes = [
     ("-DLLVM_ENABLE_PROJECTS='clang;clang-tools-extra;lldb;mlir'", "-DLLVM_ENABLE_PROJECTS='clang;clang-tools-extra'"),
     ('local llvm_projects="clang;clang-tools-extra;compiler-rt;lld;lldb;mlir;openmp;polly"',
      'local llvm_projects="clang;clang-tools-extra;compiler-rt;lld"'),
-    ("lldb-tblgen mlir-tblgen mlir-linalg-ods-yaml-gen", ""),
+    ("lldb-tblgen llvm-tblgen mlir-tblgen mlir-linalg-ods-yaml-gen", "llvm-tblgen"),
 ]
 for old, new in changes:
     if old not in text:
