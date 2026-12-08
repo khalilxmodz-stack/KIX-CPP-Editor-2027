@@ -319,9 +319,9 @@ class ToolchainManager(private val context: Context) {
         var extractedBytes = 0L
         var entryCount = 0
         val rootPath = destination.toPath().toAbsolutePath().normalize()
-        // Keep the XZ decoder below Android's per-app memory ceiling on low-RAM phones.
-        // A large decoder limit can make liblzma allocate hundreds of MiB and get the process killed.
-        XZInputStream(BufferedInputStream(source), 96 * 1024).use { xz ->
+        // This archive declares an XZ dictionary requiring 262248 KiB; use 272 MiB to clear that exact requirement.
+        // This increases memory use and may still trigger Android OOM on devices with a tight per-app limit.
+        XZInputStream(BufferedInputStream(source), 272 * 1024).use { xz ->
             TarArchiveInputStream(xz).use { tar ->
                 while (true) {
                     val entry = tar.nextTarEntry ?: break
