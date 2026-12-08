@@ -72,13 +72,13 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.rgb(16, 20, 29)
         buildInterface()
         setEditorText(
-            "#include <iostream>\\n\\nint main() {\\n    std::cout << \\"Hello from KIX C++ Editor!\\\\n\\";\\n    return 0;\\n}\\n"
+            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\\n\";\n    return 0;\n}\n"
         )
         status.text = tools.summary()
-        appendTerminal("KIX C++ Editor 0.2.0\\n")
-        appendTerminal(nativeEngineInfo() + "\\n")
-        appendTerminal("Workspace: " + activeProject().absolutePath + "\\n")
-        appendTerminal("Auto indentation, smart brackets and Tab indentation are enabled.\\n")
+        appendTerminal("KIX C++ Editor 0.2.0\n")
+        appendTerminal(nativeEngineInfo() + "\n")
+        appendTerminal("Workspace: " + activeProject().absolutePath + "\n")
+        appendTerminal("Auto indentation, smart brackets and Tab indentation are enabled.\n")
         startClangdIfAvailable()
     }
 
@@ -267,8 +267,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateLineNumbers() {
-        val count = editor.text.toString().count { it == '\\n' } + 1
-        gutter.text = (1..count).joinToString("\\n")
+        val count = editor.text.toString().count { it == '\n' } + 1
+        gutter.text = (1..count).joinToString("\n")
     }
 
     private fun currentPrefix(): String {
@@ -313,8 +313,8 @@ class MainActivity : Activity() {
         }
         val cursor = editor.selectionStart.coerceAtLeast(0)
         val beforeCursor = editor.text.substring(0, cursor)
-        val line = beforeCursor.count { it == '\\n' }
-        val column = beforeCursor.substringAfterLast('\\n').length
+        val line = beforeCursor.count { it == '\n' }
+        val column = beforeCursor.substringAfterLast('\n').length
         client.complete(editorFileUri(), line, column) { remote ->
             mainHandler.post {
                 editor.showSuggestions((remote + local).distinct().take(35)) { applyCompletion(it) }
@@ -461,7 +461,7 @@ class MainActivity : Activity() {
             copyDirectory(tools.raylibDirectory, File(root, "raylib-sdk"))
             setStatus("Raylib SDK copied into $projectName")
         } else {
-            appendTerminal("Raylib SDK not installed. Import the SDK ZIP in Toolchain to compile this project.\\n")
+            appendTerminal("Raylib SDK not installed. Import the SDK ZIP in Toolchain to compile this project.\n")
             setStatus("$projectName created — Raylib SDK missing")
         }
         projectRoot = root
@@ -515,7 +515,7 @@ class MainActivity : Activity() {
             setStatus("Saved $currentName")
         } catch (error: Exception) {
             setStatus("Save failed: ${error.message}")
-            appendTerminal("Save failed: ${error.message}\\n")
+            appendTerminal("Save failed: ${error.message}\n")
         }
     }
 
@@ -551,7 +551,7 @@ class MainActivity : Activity() {
     private fun buildWithCmake(root: File) {
         val cmake = tools.cmake()
         if (cmake == null) {
-            showTerminalMessage("CMake executable is missing. Import an Android-compatible cmake binary in Toolchain.\\n")
+            showTerminalMessage("CMake executable is missing. Import an Android-compatible cmake binary in Toolchain.\n")
             setStatus("CMake missing")
             return
         }
@@ -584,7 +584,7 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 mainHandler.post {
-                    appendTerminal("CMake error: ${error.message}\\n")
+                    appendTerminal("CMake error: ${error.message}\n")
                     setStatus("CMake failed")
                 }
             }
@@ -594,14 +594,14 @@ class MainActivity : Activity() {
     private fun buildRaylibAndroidProject(root: File) {
         val sdk = tools.raylibDirectory
         if (!File(sdk, "include/raylib.h").isFile) {
-            showTerminalMessage("Raylib SDK is not imported. Open Toolchain → Import Raylib SDK first.\\n")
+            showTerminalMessage("Raylib SDK is not imported. Open Toolchain → Import Raylib SDK first.\n")
             setStatus("Raylib SDK missing")
             return
         }
         showTerminalMessage(
-            "Raylib Android NativeActivity project detected.\\n" +
-                "Its Gradle/CMake project files are ready and link the imported Raylib static library for both ARM ABIs.\\n" +
-                "This editor version prepares the project; packaging an arbitrary Android game APK is a separate build step.\\n"
+            "Raylib Android NativeActivity project detected.\n" +
+                "Its Gradle/CMake project files are ready and link the imported Raylib static library for both ARM ABIs.\n" +
+                "This editor version prepares the project; packaging an arbitrary Android game APK is a separate build step.\n"
         )
         setStatus("Raylib Android project prepared")
     }
@@ -610,12 +610,12 @@ class MainActivity : Activity() {
         val source = writeProjectCopy(editor.text.toString())
         val compiler = tools.compiler()
         if (compiler == null) {
-            showTerminalMessage("BUILD BLOCKED: clang++ is not installed. Import a device-compatible compiler and runtime libraries.\\n")
+            showTerminalMessage("BUILD BLOCKED: clang++ is not installed. Import a device-compatible compiler and runtime libraries.\n")
             setStatus("Compiler missing — install clang++")
             return
         }
         toggleTerminal(true)
-        appendTerminal("\\n$ clang++ ${source.name}\\n")
+        appendTerminal("\n$ clang++ ${source.name}\n")
         setStatus("Building ${source.name}…")
         worker.execute {
             try {
@@ -633,7 +633,7 @@ class MainActivity : Activity() {
                     if (result.exitCode == 0 && binary.isFile) {
                         outputBinary = binary
                         setStatus("Build succeeded: ${binary.name}")
-                        appendTerminal("Output: ${binary.absolutePath}\\n")
+                        appendTerminal("Output: ${binary.absolutePath}\n")
                     } else {
                         outputBinary = null
                         setStatus("Build failed (exit ${result.exitCode})")
@@ -642,7 +642,7 @@ class MainActivity : Activity() {
             } catch (error: Exception) {
                 mainHandler.post {
                     setStatus("Build error: ${error.message}")
-                    appendTerminal("Build error: ${error.message}\\n")
+                    appendTerminal("Build error: ${error.message}\n")
                 }
             }
         }
@@ -660,35 +660,35 @@ class MainActivity : Activity() {
         val exitCode = process.waitFor()
         return ProcessResult(
             exitCode,
-            output.ifBlank { if (exitCode == 0) "Completed successfully.\\n" else "Process failed without output.\\n" }
+            output.ifBlank { if (exitCode == 0) "Completed successfully.\n" else "Process failed without output.\n" }
         )
     }
 
     private fun runBinary() {
         val binary = outputBinary
         if (binary == null || !binary.exists()) {
-            showTerminalMessage("No executable output. Build the current source first.\\n")
+            showTerminalMessage("No executable output. Build the current source first.\n")
             setStatus("Nothing to run")
             return
         }
         if (binary.extension == "so" || binary.extension == "a" || binary.extension == "apk") {
-            showTerminalMessage("This output is a native library or APK, not a console executable.\\n")
+            showTerminalMessage("This output is a native library or APK, not a console executable.\n")
             setStatus("Output cannot run as a console program")
             return
         }
         toggleTerminal(true)
-        appendTerminal("\\n$ ${binary.name}\\n")
+        appendTerminal("\n$ ${binary.name}\n")
         worker.execute {
             try {
                 binary.setExecutable(true, true)
                 val result = executeProcess(listOf(binary.absolutePath), activeProject())
                 mainHandler.post {
-                    appendTerminal(result.output + "\\n[process exited: ${result.exitCode}]\\n")
+                    appendTerminal(result.output + "\n[process exited: ${result.exitCode}]\n")
                     setStatus("Program finished (exit ${result.exitCode})")
                 }
             } catch (error: Exception) {
                 mainHandler.post {
-                    appendTerminal("Run error: ${error.message}\\n")
+                    appendTerminal("Run error: ${error.message}\n")
                     setStatus("Could not run program")
                 }
             }
@@ -699,12 +699,12 @@ class MainActivity : Activity() {
         val binary = outputBinary
         val gdb = tools.debugger()
         if (gdb == null) {
-            showTerminalMessage("GDB is not installed. Import a device-compatible gdb executable and its runtime libraries in Toolchain.\\n")
+            showTerminalMessage("GDB is not installed. Import a device-compatible gdb executable and its runtime libraries in Toolchain.\n")
             setStatus("GDB missing")
             return
         }
         if (binary == null || !binary.exists() || binary.extension == "so" || binary.extension == "a") {
-            showTerminalMessage("Build a console executable with debug symbols before starting GDB.\\n")
+            showTerminalMessage("Build a console executable with debug symbols before starting GDB.\n")
             setStatus("No debug executable")
             return
         }
@@ -718,7 +718,7 @@ class MainActivity : Activity() {
             "--args", binary.absolutePath
         )
         toggleTerminal(true)
-        appendTerminal("\\n$ gdb ${binary.name}\\n")
+        appendTerminal("\n$ gdb ${binary.name}\n")
         setStatus("Running GDB session…")
         worker.execute {
             try {
@@ -729,7 +729,7 @@ class MainActivity : Activity() {
                 }
             } catch (error: Exception) {
                 mainHandler.post {
-                    appendTerminal("GDB error: ${error.message}\\n")
+                    appendTerminal("GDB error: ${error.message}\n")
                     setStatus("GDB failed")
                 }
             }
@@ -740,16 +740,16 @@ class MainActivity : Activity() {
         val command = terminalInput.text.toString().trim()
         if (command.isEmpty()) return
         terminalInput.text.clear()
-        appendTerminal("\\n$ $command\\n")
+        appendTerminal("\n$ $command\n")
         worker.execute {
             try {
                 val result = executeProcess(listOf("/system/bin/sh", "-c", command), activeProject())
                 mainHandler.post {
                     appendTerminal(result.output)
-                    appendTerminal("[exit ${result.exitCode}]\\n")
+                    appendTerminal("[exit ${result.exitCode}]\n")
                 }
             } catch (error: Exception) {
-                mainHandler.post { appendTerminal("Terminal error: ${error.message}\\n") }
+                mainHandler.post { appendTerminal("Terminal error: ${error.message}\n") }
             }
         }
     }
@@ -861,13 +861,13 @@ class MainActivity : Activity() {
                 try {
                     val installed = tools.importToolchainBundle(uri)
                     mainHandler.post {
-                        appendTerminal("Clang/Clangd toolchain imported into ${installed.absolutePath}\\n")
+                        appendTerminal("Clang/Clangd toolchain imported into ${installed.absolutePath}\n")
                         setStatus(tools.summary())
                         startClangdIfAvailable()
                     }
                 } catch (error: Exception) {
                     mainHandler.post {
-                        appendTerminal("Toolchain import failed: ${error.message}\\n")
+                        appendTerminal("Toolchain import failed: ${error.message}\n")
                         setStatus("Toolchain import failed")
                     }
                 }
@@ -880,12 +880,12 @@ class MainActivity : Activity() {
                 try {
                     val installed = tools.importRaylibSdk(uri)
                     mainHandler.post {
-                        appendTerminal("Raylib SDK imported into ${installed.absolutePath}\\n")
+                        appendTerminal("Raylib SDK imported into ${installed.absolutePath}\n")
                         setStatus(tools.summary())
                     }
                 } catch (error: Exception) {
                     mainHandler.post {
-                        appendTerminal("Raylib SDK import failed: ${error.message}\\n")
+                        appendTerminal("Raylib SDK import failed: ${error.message}\n")
                         setStatus("Raylib SDK import failed")
                     }
                 }
@@ -908,13 +908,13 @@ class MainActivity : Activity() {
                     try {
                         val installed = tools.installToolFromUri(uri, name)
                         mainHandler.post {
-                            appendTerminal("Installed ${installed.name} (${installed.length()} bytes)\\n")
+                            appendTerminal("Installed ${installed.name} (${installed.length()} bytes)\n")
                             setStatus(tools.summary())
                             if (name == "clangd") startClangdIfAvailable()
                         }
                     } catch (error: Exception) {
                         mainHandler.post {
-                            appendTerminal("Tool installation failed: ${error.message}\\n")
+                            appendTerminal("Tool installation failed: ${error.message}\n")
                             setStatus("Tool installation failed")
                         }
                     }
