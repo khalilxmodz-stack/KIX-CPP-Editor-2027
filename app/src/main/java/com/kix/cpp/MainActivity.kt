@@ -343,7 +343,7 @@ class MainActivity : Activity() {
 
     private fun editorFile(): File {
         val root = activeProject().canonicalFile
-        val relativePath = currentName.replace('\\\\', '/')
+        val relativePath = currentName.replace('\\', '/')
         require(
             relativePath.isNotBlank() &&
             !relativePath.startsWith("/") &&
