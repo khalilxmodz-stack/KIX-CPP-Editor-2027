@@ -1,0 +1,43 @@
+name: Prepare low-memory ARM32 Clang archive
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repack:
+    name: Repack NDK with 32 MiB XZ dictionary
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Download upstream ARM32 NDK archive
+        run: |
+          curl --fail --location --retry 3 \
+            "https://github.com/Apex-Studio-Dev/apex-toolchains/releases/download/ndk-r30/custom-android-ndk-r30-armv7a-linux-androideabi.tar.xz" \
+            --output "$RUNNER_TEMP/ndk-original.tar.xz"
+          test -s "$RUNNER_TEMP/ndk-original.tar.xz"
+
+      - name: Extract original archive on runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/ndk-root"
+          tar -xJf "$RUNNER_TEMP/ndk-original.tar.xz" -C "$RUNNER_TEMP/ndk-root"
+          test -f "$RUNNER_TEMP/ndk-root/toolchains/llvm/prebuilt/linux-arm/bin/clang" || \
+            test -f "$RUNNER_TEMP/ndk-root/custom-android-ndk-r30-armv7a-linux-androideabi/toolchains/llvm/prebuilt/linux-arm/bin/clang"
+
+      - name: Repack with a small XZ dictionary
+        run: |
+          tar -C "$RUNNER_TEMP/ndk-root" -cf - . \
+            | xz --threads=1 --check=crc64 --lzma2=dict=32MiB -6 \
+                > "$RUNNER_TEMP/custom-android-ndk-r30-arm32-lowmem.tar.xz"
+          xz --robot --list "$RUNNER_TEMP/custom-android-ndk-r30-arm32-lowmem.tar.xz"
+          test -s "$RUNNER_TEMP/custom-android-ndk-r30-arm32-lowmem.tar.xz"
+
+      - name: Upload low-memory ARM32 archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: KIX-Clang-ARM32-low-memory
+          path: ${{ runner.temp }}/custom-android-ndk-r30-arm32-lowmem.tar.xz
+          if-no-files-found: error
+          retention-days: 14
