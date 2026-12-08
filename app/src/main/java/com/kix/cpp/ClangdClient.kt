@@ -27,12 +27,17 @@ class ClangdClient(
 
     fun start(): Boolean {
         return try {
-            process = ProcessBuilder(
+            val command = mutableListOf(
                 executable.absolutePath,
                 "--background-index=false",
                 "--log=error",
                 "--header-insertion=never"
-            ).directory(workingDirectory).start()
+            )
+            val compileDatabase = File(workingDirectory, ".kix-build/compile_commands.json")
+            if (compileDatabase.isFile) {
+                command.add("--compile-commands-dir=${compileDatabase.parentFile?.absolutePath}")
+            }
+            process = ProcessBuilder(command).directory(workingDirectory).start()
             input = BufferedInputStream(process!!.inputStream)
             output = BufferedOutputStream(process!!.outputStream)
             Thread({ readLoop() }, "KIX-Clangd-LSP").apply { isDaemon = true; start() }
