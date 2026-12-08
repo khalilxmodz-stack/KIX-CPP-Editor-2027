@@ -40,4 +40,6 @@ android {
 
 dependencies {
     implementation("com.android.tools.build:apksig:8.7.3")
+    implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("org.tukaani:xz:1.10")
 }
