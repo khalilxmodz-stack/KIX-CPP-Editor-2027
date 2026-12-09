@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = uiColor(Color.rgb(16, 20, 29))
         buildInterface()
         setEditorText(
-            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
+            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\n\";\n    return 0;\n}\n"
         )
         status.text = tools.summary()
         appendTerminal("KIX C++ Editor 0.2.0\n")
@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         appendTerminal("Workspace: " + activeProject().absolutePath + "\n")
         appendTerminal("Auto indentation, smart brackets and Tab indentation are enabled.\n")
         if (tools.hasImportedArm32Ndk()) {
-            appendTerminal("Saved ARM32 Clang/NDK r30 detected. It is available offline; no re-import is needed.\\n")
+            appendTerminal("Saved ARM32 Clang/NDK r30 detected. It is available offline; no re-import is needed.\n")
         }
         startClangdIfAvailable()
     }
@@ -1395,12 +1395,12 @@ class MainActivity : Activity() {
         clangdClient?.close()
         worker.execute {
             try {
-                appendTerminal("Starting direct Clang download from the Internet…\\n")
+                appendTerminal("Starting direct Clang download from the Internet…\n")
                 val installed = tools.downloadAndInstallToolchain()
                 mainHandler.post {
                     progress.dismiss()
-                    appendTerminal("Clang toolchain downloaded and installed: ${installed.absolutePath}\\n")
-                    appendTerminal("Clang, Clang++, Clangd and the Android C++ runtime are now available offline.\\n")
+                    appendTerminal("Clang toolchain downloaded and installed: ${installed.absolutePath}\n")
+                    appendTerminal("Clang, Clang++, Clangd and the Android C++ runtime are now available offline.\n")
                     setStatus(tools.summary())
                     startClangdIfAvailable()
                 }
@@ -1408,7 +1408,7 @@ class MainActivity : Activity() {
                 val message = error.message ?: "Unknown download error"
                 mainHandler.post {
                     progress.dismiss()
-                    appendTerminal("Clang download failed: " + message + "\\n")
+                    appendTerminal("Clang download failed: " + message + "\n")
                     setStatus("Clang download failed")
                     val advice = if (message.contains("HTTP 404")) {
                         "The Internet connection reached GitHub, but the matching KIX Clang package has not been published yet."
@@ -1417,7 +1417,7 @@ class MainActivity : Activity() {
                     }
                     AlertDialog.Builder(this)
                         .setTitle("Clang download failed")
-                        .setMessage(message + "\\n\\n" + advice)
+                        .setMessage(message + "\n\n" + advice)
                         .setPositiveButton("OK", null)
                         .show()
                 }
@@ -1432,7 +1432,7 @@ class MainActivity : Activity() {
                 .setTitle("Clang already installed")
                 .setMessage(
                     "Your ARM32 Clang/NDK is saved inside KIX and remains available when you reopen the app. " +
-                        "You do not need to import it again.\\n\\n" + tools.summary()
+                        "You do not need to import it again.\n\n" + tools.summary()
                 )
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Replace") { _, _ -> chooseClangArchive(true) }
