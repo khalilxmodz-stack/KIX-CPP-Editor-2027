@@ -112,6 +112,10 @@ class ToolchainManager(private val context: Context) {
             File(libraryDirectory, "libc++_shared.so").isFile
     }
 
+    // Imported binaries remain in app-private storage across normal restarts and reboots.
+    fun hasImportedArm32Ndk(): Boolean =
+        hasImportedNdkLayout() && isToolchainReady()
+
     fun hasRaylibSdk(): Boolean =
         File(raylibDirectory, "include/raylib.h").isFile &&
             File(raylibDirectory, "arm64-v8a/libraylib.a").isFile &&
