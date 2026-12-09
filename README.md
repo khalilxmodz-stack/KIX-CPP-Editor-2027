@@ -8,8 +8,10 @@ KIX C++ Editor is a free, native Android C++ development environment by Khalil X
 - Integrated Terminal with a command input.
 - Problems panel for compiler and CMake errors/warnings.
 - C++ syntax highlighting, auto indentation, matching brackets/quotes, Tab and Shift+Tab indentation.
+- Expanded context-aware C/C++ completion, project symbols, standard-library APIs, Raylib APIs and headers.
+- Optional Clangd Language Server Protocol completion using the active source and cursor position.
+- Dedicated black KIX Console screen for live program output, exit codes and stdin input.
 - Android Storage Access Framework file open/save.
-- Local C++ completion and optional Clangd Language Server Protocol integration.
 - CMake build integration with optional Ninja.
 - Basic batch GDB launch for imported device-native debuggers.
 - Raylib 2D and 3D Android NativeActivity starter projects.
@@ -82,15 +84,20 @@ The application source is released under the MIT License. Third-party tools and 
 ## Run versus APK export
 
 - **Run** compiles the active C/C++ source and executes it directly; it never packages, signs, or installs an APK.
-- Standalone C and C++ programs run as native console processes in the integrated terminal.
+- Standalone C and C++ programs open in a dedicated black KIX Console screen. Output and errors stream live, the exit code is shown at completion, and programs can receive line-based standard input.
 - CMake projects are configured, built, and launched from Run.
 - Raylib projects compile into a native game module and open through KIX's NativeActivity runner. The same execution path supports Raylib 2D and 3D without creating an APK.
 - **Build** remains a separate APK-export action for Raylib projects. **Install APK** is a separate action for a package explicitly exported by Build.
 - Run requires an Android-compatible Clang toolchain and sysroot. Raylib also requires the matching Raylib SDK, NativeActivity glue, and libc++ runtime. Code using unavailable libraries or desktop-only APIs still needs compatible dependencies or porting.
 
-## Explorer and editor
+## IntelliSense and Console
 
-- Automatic code completion has been removed. Syntax highlighting, smart brackets, and indentation remain.
+- Local completion suggests C/C++ keywords, standard-library APIs, C library functions, Raylib APIs and constants, common headers, and declarations found in the current project.
+- When Clangd is installed, KIX sends Language Server Protocol completion requests for the active file and cursor position. Local suggestions remain available without Clangd.
+- Suggestions can be accepted by tapping a row, pressing hardware Enter or Tab, and selected using hardware arrow keys.
+- The black KIX Console is a separate Activity. It streams stdout and stderr, displays the exit code, accepts line-based stdin and includes Stop and Close controls. It is a lightweight process console, not a full PTY terminal emulator.
+
+## Explorer and editor Syntax highlighting, smart brackets, and indentation remain.
 - The **Tab** toolbar key inserts indentation; hardware Tab and Shift+Tab remain supported.
 - Tabs preserve unsaved buffers when switching and can be closed individually. At least one tab remains open.
 

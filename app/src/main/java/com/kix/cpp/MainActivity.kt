@@ -1185,25 +1185,22 @@ class MainActivity : Activity() {
             setStatus("Output cannot run as a console program")
             return
         }
-        toggleTerminal(true)
-        appendTerminal("\n$ ${binary.name}\n")
-        worker.execute {
-            try {
-                binary.setExecutable(true, true)
-                val result = executeProcess(listOf(binary.absolutePath), activeProject())
-                mainHandler.post {
-                    appendTerminal(result.output + "\n[process exited: ${result.exitCode}]\n")
-                    setStatus("Program finished (exit ${result.exitCode})")
-                }
-            } catch (error: Exception) {
-                mainHandler.post {
-                    appendTerminal("Run error: ${error.message}\n")
-                    setStatus("Could not run program")
-                }
-            }
+        try {
+            binary.setExecutable(true, true)
+            val environment = ArrayList<String>()
+            tools.environment().forEach { (key, value) -> environment.add(key + "=" + value) }
+            val launch = Intent(this, ConsoleActivity::class.java)
+                .putStringArrayListExtra(ConsoleActivity.EXTRA_COMMAND, arrayListOf(binary.absolutePath))
+                .putExtra(ConsoleActivity.EXTRA_WORKING_DIRECTORY, activeProject().absolutePath)
+                .putStringArrayListExtra(ConsoleActivity.EXTRA_ENVIRONMENT, environment)
+            startActivity(launch)
+            setStatus("Running " + binary.name + " in KIX Console")
+        } catch (error: Exception) {
+            val message = error.message ?: "Unknown launch error"
+            appendTerminal("Run error: " + message + "\n")
+            setStatus("Could not run program")
         }
     }
-
 
     private fun installRaylibGame(apk: File) {
         val stagedDirectory = File(cacheDir, "raylib-games").apply { mkdirs() }
@@ -1543,15 +1540,33 @@ class MainActivity : Activity() {
     }
 
     private fun startClangdIfAvailable() {
-        val executable = tools.clangd() ?: return
+        val executable = tools.clangd()
         clangdClient?.close()
+        clangdClient = null
+        if (executable == null) {
+            editor.setCompletionProvider(null)
+            return
+        }
         val client = ClangdClient(executable, activeProject()) { message ->
-            mainHandler.post { setStatus(message) }
+            mainHandler.post { if (!isFinishing && !isDestroyed) setStatus(message) }
         }
         if (client.start()) {
             clangdClient = client
-            val source = writeProjectCopy(editor.text.toString())
-            client.openDocument(source.toURI().toString(), editor.text.toString())
+            editor.setCompletionProvider { line, character, callback ->
+                client.requestCompletion(line, character, callback)
+            }
+            try {
+                val source = writeProjectCopy(editor.text.toString())
+                client.openDocument(source.toURI().toString(), editor.text.toString())
+            } catch (error: Exception) {
+                setStatus("Clangd could not open the current source: " + (error.message ?: "unknown error"))
+                editor.setCompletionProvider(null)
+                client.close()
+                clangdClient = null
+            }
+        } else {
+            editor.setCompletionProvider(null)
+            client.close()
         }
     }
 

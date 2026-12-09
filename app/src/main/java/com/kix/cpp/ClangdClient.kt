@@ -7,6 +7,8 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class ClangdClient(
     private val executable: File,
@@ -17,6 +19,8 @@ class ClangdClient(
     private var input: BufferedInputStream? = null
     private var output: BufferedOutputStream? = null
     private val outputLock = Any()
+    private val nextRequestId = AtomicInteger(2)
+    private val completionCallbacks = ConcurrentHashMap<Int, (List<CompletionSuggestion>) -> Unit>()
     @Volatile private var initialized = false
     @Volatile private var openedUri: String? = null
     @Volatile private var openedText: String = ""
@@ -49,7 +53,10 @@ class ClangdClient(
                 .put("capabilities", JSONObject()
                     .put("textDocument", JSONObject()
                         .put("completion", JSONObject()
-                            .put("completionItem", JSONObject().put("snippetSupport", false)))))
+                            .put("dynamicRegistration", false)
+                            .put("completionItem", JSONObject()
+                                .put("snippetSupport", false)
+                                .put("documentationFormat", JSONArray().put("plaintext"))))))
                 .put("clientInfo", JSONObject().put("name", "KIX C++ Editor").put("version", "0.1.0"))
             sendRequest(1, "initialize", params)
             onStatus("Starting Clangd language server…")
@@ -67,19 +74,51 @@ class ClangdClient(
     }
 
     private fun sendDidOpen(uri: String, text: String) {
+        val language = if (uri.substringBefore('?').endsWith(".c")) "c" else "cpp"
         sendNotification("textDocument/didOpen", JSONObject()
             .put("textDocument", JSONObject()
                 .put("uri", uri)
-                .put("languageId", "cpp")
+                .put("languageId", language)
                 .put("version", 1)
                 .put("text", text)))
     }
 
     fun changeDocument(uri: String, version: Int, text: String) {
-        if (!initialized || openedUri != uri) return
+        if (openedUri != uri) return
+        openedText = text
+        if (!initialized) return
         sendNotification("textDocument/didChange", JSONObject()
             .put("textDocument", JSONObject().put("uri", uri).put("version", version))
             .put("contentChanges", JSONArray().put(JSONObject().put("text", text))))
+    }
+
+    fun requestCompletion(
+        line: Int,
+        character: Int,
+        callback: (List<CompletionSuggestion>) -> Unit
+    ) {
+        if (!initialized) {
+            callback(emptyList())
+            return
+        }
+        val uri = openedUri
+        if (uri.isNullOrBlank()) {
+            callback(emptyList())
+            return
+        }
+        val id = nextRequestId.getAndIncrement()
+        completionCallbacks[id] = callback
+        val params = JSONObject()
+            .put("textDocument", JSONObject().put("uri", uri))
+            .put("position", JSONObject()
+                .put("line", line.coerceAtLeast(0))
+                .put("character", character.coerceAtLeast(0)))
+            .put("context", JSONObject().put("triggerKind", 1))
+        try {
+            sendRequest(id, "textDocument/completion", params)
+        } catch (_: Exception) {
+            completionCallbacks.remove(id)?.invoke(emptyList())
+        }
     }
 
     private fun sendRequest(id: Int, method: String, params: JSONObject) {
@@ -146,8 +185,29 @@ class ClangdClient(
             sendNotification("initialized", JSONObject())
             val uri = openedUri
             if (uri != null) sendDidOpen(uri, openedText)
-            onStatus("Clangd connected")
+            onStatus("Clangd connected · IntelliSense ready")
+            return
         }
+
+        val callback = completionCallbacks.remove(id) ?: return
+        val result = message.opt("result")
+        val items = when (result) {
+            is JSONArray -> result
+            is JSONObject -> result.optJSONArray("items")
+            else -> null
+        }
+        val suggestions = ArrayList<CompletionSuggestion>()
+        if (items != null) {
+            for (index in 0 until minOf(items.length(), 80)) {
+                val item = items.optJSONObject(index) ?: continue
+                val label = item.optString("label", "").trim()
+                if (label.isEmpty()) continue
+                val editText = item.optJSONObject("textEdit")?.optString("newText")?.takeIf { it.isNotBlank() }
+                val insertText = editText ?: item.optString("insertText", label).takeIf { it.isNotBlank() } ?: label
+                suggestions.add(CompletionSuggestion(label, insertText, item.optString("detail", "").take(72)))
+            }
+        }
+        try { callback(suggestions) } catch (_: Exception) { }
     }
     fun close() {
         try {
@@ -156,5 +216,13 @@ class ClangdClient(
         }
         try { process?.destroy() } catch (_: Exception) { }
         initialized = false
+        completionCallbacks.values.forEach { callback ->
+            try { callback(emptyList()) } catch (_: Exception) { }
+        }
+        completionCallbacks.clear()
+        try { if (process?.isAlive == true) process?.destroyForcibly() } catch (_: Exception) { }
+        process = null
+        input = null
+        output = null
     }
 }
