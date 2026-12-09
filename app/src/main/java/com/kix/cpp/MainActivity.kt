@@ -91,7 +91,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = uiColor(Color.rgb(16, 20, 29))
         buildInterface()
         setEditorText(
-            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\n\";\n    return 0;\n}\n"
+            "#include <iostream>\n\nint main() {\n    std::cout << \"Hello from KIX C++ Editor!\\n\";\n    return 0;\n}\n"
         )
         status.text = tools.summary()
         appendTerminal("KIX C++ Editor 0.2.0\n")
@@ -150,6 +150,7 @@ class MainActivity : Activity() {
         toolbar.addView(toolButton("Terminal") { toggleTerminal() })
         toolbar.addView(toolButton("Problems") { showProblems() })
         toolbar.addView(toolButton("Toolchain") { showToolchainMenu() })
+        toolbar.addView(toolButton("Raylib") { showRaylibMenu() })
         toolbarScroll.addView(toolbar)
         root.addView(toolbarScroll)
 
@@ -1453,6 +1454,32 @@ class MainActivity : Activity() {
             addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         startActivityForResult(intent, chooseClangFolder)
+    }
+
+    private fun showRaylibMenu() {
+        val items = arrayOf(
+            "Create Raylib 2D project",
+            "Create Raylib 3D project",
+            "Import Raylib Android SDK",
+            "Raylib SDK status"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Raylib C/C++")
+            .setMessage("Raylib is a C/C++ game-development library. KIX supports Android NativeActivity projects with 2D, 3D, input, audio and textures.")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> createRaylibProject(false)
+                    1 -> createRaylibProject(true)
+                    2 -> chooseRaylibSdkArchive()
+                    3 -> AlertDialog.Builder(this)
+                        .setTitle("Raylib SDK")
+                        .setMessage(tools.summary() + "\\n\\nSDK path: " + tools.raylibDirectory.absolutePath)
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun showToolchainMenu() {
