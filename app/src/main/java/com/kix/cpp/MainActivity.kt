@@ -98,6 +98,9 @@ class MainActivity : Activity() {
         appendTerminal(nativeEngineInfo() + "\n")
         appendTerminal("Workspace: " + activeProject().absolutePath + "\n")
         appendTerminal("Auto indentation, smart brackets and Tab indentation are enabled.\n")
+        if (tools.hasImportedArm32Ndk()) {
+            appendTerminal("Saved ARM32 Clang/NDK r30 detected. It is available offline; no re-import is needed.\\n")
+        }
         startClangdIfAvailable()
     }
 
@@ -1422,7 +1425,20 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun chooseClangArchive() {
+    private fun chooseClangArchive(forceReplace: Boolean = false) {
+        if (!forceReplace && tools.hasImportedArm32Ndk()) {
+            setStatus("ARM32 Clang is installed and ready for offline use")
+            AlertDialog.Builder(this)
+                .setTitle("Clang already installed")
+                .setMessage(
+                    "Your ARM32 Clang/NDK is saved inside KIX and remains available when you reopen the app. " +
+                        "You do not need to import it again.\\n\\n" + tools.summary()
+                )
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Replace") { _, _ -> chooseClangArchive(true) }
+                .show()
+            return
+        }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
