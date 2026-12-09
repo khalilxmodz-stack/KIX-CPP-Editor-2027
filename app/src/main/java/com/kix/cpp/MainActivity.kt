@@ -1188,7 +1188,9 @@ class MainActivity : Activity() {
         try {
             binary.setExecutable(true, true)
             val environment = ArrayList<String>()
-            tools.environment().forEach { (key, value) -> environment.add(key + "=" + value) }
+            tools.environment(listOfNotNull(binary.parentFile)).forEach { (key, value) ->
+                environment.add(key + "=" + value)
+            }
             val launch = Intent(this, ConsoleActivity::class.java)
                 .putStringArrayListExtra(ConsoleActivity.EXTRA_COMMAND, arrayListOf(binary.absolutePath))
                 .putExtra(ConsoleActivity.EXTRA_WORKING_DIRECTORY, activeProject().absolutePath)

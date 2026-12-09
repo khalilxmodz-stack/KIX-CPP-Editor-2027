@@ -706,17 +706,69 @@ class ToolchainManager(private val context: Context) {
     fun androidAbi(): String = if (android.os.Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
     fun androidTarget(): String = if (android.os.Process.is64Bit()) "aarch64-linux-android23" else "armv7a-linux-androideabi23"
 
-    fun environment(): Map<String, String> {
+    private fun locateSharedCxxRuntime(): File? {
+        val roots = linkedSetOf(
+            libraryDirectory,
+            File(sysrootDirectory, "usr/lib"),
+            File(ndkToolchainDirectory, "lib"),
+            File(toolchainDirectory, "lib")
+        )
+        roots.forEach { root ->
+            if (root.isFile && root.name == "libc++_shared.so") return root
+            if (!root.isDirectory) return@forEach
+            val runtime = try {
+                root.walkTopDown()
+                    .maxDepth(4)
+                    .firstOrNull { it.isFile && it.name == "libc++_shared.so" }
+            } catch (_: Exception) {
+                null
+            }
+            if (runtime != null) return runtime
+        }
+        return null
+    }
+
+    fun environment(additionalLibraryDirectories: List<File> = emptyList()): Map<String, String> {
         val oldPath = System.getenv("PATH") ?: ""
         val oldLib = System.getenv("LD_LIBRARY_PATH") ?: ""
+        val libraryPaths = linkedSetOf<String>()
+
+        fun addLibraryDirectory(directory: File) {
+            if (directory.isDirectory) libraryPaths.add(directory.absolutePath)
+        }
+
+        // Android NDK libraries are normally stored below sysroot/usr/lib/<triple>/<api>.
+        // The previous implementation used only prebuilt/linux-arm/lib, which misses
+        // libc++_shared.so in the ARM32 Android sysroot and causes dlopen/linker failures.
+        addLibraryDirectory(File(ndkToolchainDirectory, "lib"))
+        addLibraryDirectory(libraryDirectory)
+        addLibraryDirectory(File(sysrootDirectory, "usr/lib"))
+
+        val targetTriple = if (android.os.Process.is64Bit()) {
+            "aarch64-linux-android"
+        } else {
+            "arm-linux-androideabi"
+        }
+        val targetLibraryDirectory = File(libraryDirectory, targetTriple)
+        addLibraryDirectory(targetLibraryDirectory)
+        addLibraryDirectory(File(targetLibraryDirectory, "23"))
+        addLibraryDirectory(File(targetLibraryDirectory, "24"))
+        addLibraryDirectory(File(targetLibraryDirectory, "29"))
+
+        locateSharedCxxRuntime()?.parentFile?.let(::addLibraryDirectory)
+        additionalLibraryDirectories.forEach(::addLibraryDirectory)
+
+        if (oldLib.isNotBlank()) {
+            oldLib.split(File.pathSeparator)
+                .filter { it.isNotBlank() }
+                .forEach { libraryPaths.add(it) }
+        }
+
         return mapOf(
             "PREFIX" to prefixDirectory.absolutePath,
             "HOME" to context.filesDir.absolutePath,
             "PATH" to (binDirectory.absolutePath + ":" + oldPath),
-            "LD_LIBRARY_PATH" to (
-                (if (hasImportedNdkLayout()) File(ndkToolchainDirectory, "lib") else libraryDirectory).absolutePath +
-                    if (oldLib.isBlank()) "" else ":$oldLib"
-            ),
+            "LD_LIBRARY_PATH" to libraryPaths.joinToString(File.pathSeparator),
             "C_INCLUDE_PATH" to includeDirectory.absolutePath,
             "CPLUS_INCLUDE_PATH" to (File(includeDirectory, "c++/v1").absolutePath + ":" + includeDirectory.absolutePath),
             "LIBRARY_PATH" to libraryDirectory.absolutePath,

@@ -90,6 +90,12 @@ The application source is released under the MIT License. Third-party tools and 
 - **Build** remains a separate APK-export action for Raylib projects. **Install APK** is a separate action for a package explicitly exported by Build.
 - Run requires an Android-compatible Clang toolchain and sysroot. Raylib also requires the matching Raylib SDK, NativeActivity glue, and libc++ runtime. Code using unavailable libraries or desktop-only APIs still needs compatible dependencies or porting.
 
+## C++ runtime loading
+
+- Console launches inherit an expanded Android library search path that includes the selected toolchain runtime directories and the directory containing the resolved `libc++_shared.so`.
+- For imported ARM32 NDK layouts, KIX searches the Android sysroot library folders instead of assuming the C++ shared runtime is in the prebuilt toolchain's top-level `lib` directory.
+- The active executable output directory is also included in `LD_LIBRARY_PATH`, so project-local shared libraries can be resolved during Run.
+
 ## IntelliSense and Console
 
 - Local completion suggests C/C++ keywords, standard-library APIs, C library functions, Raylib APIs and constants, common headers, and declarations found in the current project.
