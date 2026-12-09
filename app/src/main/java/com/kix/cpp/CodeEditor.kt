@@ -79,6 +79,19 @@ class CodeEditor(context: Context) : EditText(context) {
         "FLAG_VSYNC_HINT", "CAMERA_PERSPECTIVE", "CAMERA_ORTHOGRAPHIC"
     )
 
+    private val cWords = listOf(
+        "printf", "fprintf", "sprintf", "snprintf", "scanf", "sscanf", "fopen", "fclose",
+        "fread", "fwrite", "fseek", "ftell", "rewind", "puts", "putchar", "getchar",
+        "perror", "remove", "rename", "feof", "ferror", "fflush", "qsort", "bsearch",
+        "getenv", "system", "malloc", "calloc", "realloc", "free", "memcmp", "memcpy",
+        "memmove", "memset", "strlen", "strcmp", "strncmp", "strcpy", "strncpy",
+        "strcat", "strncat", "strchr", "strrchr", "strstr", "strtok", "strtol",
+        "strtoul", "strtod", "atoi", "atof", "isalpha", "isdigit", "isspace",
+        "toupper", "tolower", "abs", "labs", "rand", "srand", "time", "clock",
+        "localtime", "gmtime", "strftime", "assert", "setjmp", "longjmp",
+        "va_start", "va_arg", "va_end", "stdin", "stdout", "stderr", "EXIT_SUCCESS", "EXIT_FAILURE"
+    )
+
     private val advancedCppWords = """
         string_view deque forward_list unordered_map unordered_set multimap multiset tuple variant optional
         expected span any bitset valarray initializer_list priority_queue stack queue filesystem path chrono

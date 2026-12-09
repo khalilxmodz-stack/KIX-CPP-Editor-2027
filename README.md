@@ -97,7 +97,9 @@ The application source is released under the MIT License. Third-party tools and 
 - Suggestions can be accepted by tapping a row, pressing hardware Enter or Tab, and selected using hardware arrow keys.
 - The black KIX Console is a separate Activity. It streams stdout and stderr, displays the exit code, accepts line-based stdin and includes Stop and Close controls. It is a lightweight process console, not a full PTY terminal emulator.
 
-## Explorer and editor Syntax highlighting, smart brackets, and indentation remain.
+## Explorer and editor
+
+- Syntax highlighting, smart brackets, and indentation remain.
 - The **Tab** toolbar key inserts indentation; hardware Tab and Shift+Tab remain supported.
 - Tabs preserve unsaved buffers when switching and can be closed individually. At least one tab remains open.
 
