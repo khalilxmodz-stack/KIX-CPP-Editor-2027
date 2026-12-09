@@ -32,6 +32,10 @@ class CodeEditor(context: Context) : EditText(context) {
     private var completionPopup: PopupWindow? = null
     private var completionContent: LinearLayout? = null
     private var vimCompletionTheme = true
+    private var completionIndex = 0
+    private var completionReplaceStart = 0
+    private var completionReplaceEnd = 0
+    private val completionRows = mutableListOf<TextView>()
 
     private val cppCompletions = listOf(
         "alignas", "alignof", "auto", "bool", "break", "case", "catch", "char",
@@ -46,6 +50,27 @@ class CodeEditor(context: Context) : EditText(context) {
         "cout", "cin", "cerr", "endl", "printf", "scanf", "main", "include",
         "iostream", "iomanip", "fstream", "sstream", "memory", "algorithm",
         "strlen", "malloc", "free", "size_t", "uint32_t", "int32_t"
+    )
+
+    private val raylibCompletions = listOf(
+        "InitWindow", "CloseWindow", "WindowShouldClose", "SetTargetFPS", "GetFPS",
+        "GetFrameTime", "GetTime", "BeginDrawing", "EndDrawing", "ClearBackground",
+        "DrawPixel", "DrawLine", "DrawCircle", "DrawCircleLines", "DrawRectangle",
+        "DrawRectangleLines", "DrawTriangle", "DrawPoly", "DrawText", "MeasureText",
+        "LoadTexture", "LoadTextureFromImage", "UnloadTexture", "DrawTexture",
+        "DrawTextureEx", "DrawTexturePro", "LoadImage", "UnloadImage", "GenImageColor",
+        "LoadFont", "LoadFontEx", "DrawTextEx", "UnloadFont", "IsKeyDown", "IsKeyPressed",
+        "IsKeyReleased", "GetMousePosition", "IsMouseButtonDown", "IsMouseButtonPressed",
+        "SetMousePosition", "Vector2", "Vector3", "Vector4", "Rectangle", "Color",
+        "Camera2D", "Camera3D", "Camera", "Texture2D", "Image", "Font", "Mesh",
+        "Model", "Material", "Shader", "RenderTexture2D", "Sound", "Music",
+        "LoadSound", "PlaySound", "StopSound", "UnloadSound", "LoadMusicStream",
+        "PlayMusicStream", "UpdateMusicStream", "SetMusicVolume", "SetSoundVolume",
+        "BeginMode2D", "EndMode2D", "BeginMode3D", "EndMode3D", "UpdateCamera",
+        "UpdateCameraPro", "GetRandomValue", "Fade", "WHITE", "BLACK", "RAYWHITE",
+        "RED", "GREEN", "BLUE", "YELLOW", "SKYBLUE", "DARKGRAY", "LIGHTGRAY",
+        "MOUSE_BUTTON_LEFT", "KEY_SPACE", "KEY_ESCAPE", "FLAG_WINDOW_RESIZABLE",
+        "FLAG_VSYNC_HINT", "CAMERA_PERSPECTIVE", "CAMERA_ORTHOGRAPHIC"
     )
 
     init {
@@ -93,10 +118,26 @@ class CodeEditor(context: Context) : EditText(context) {
 
         setOnKeyListener { _, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            if (keyCode == KeyEvent.KEYCODE_TAB) {
-                insertIndentOrUnindent(event.isShiftPressed)
-                true
-            } else false
+            when {
+                completionPopup?.isShowing == true && keyCode == KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    moveCompletionSelection(1)
+                    true
+                }
+                completionPopup?.isShowing == true && keyCode == KeyEvent.KEYCODE_DPAD_UP -> {
+                    moveCompletionSelection(-1)
+                    true
+                }
+                completionPopup?.isShowing == true &&
+                    (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_TAB) -> {
+                    acceptCompletion()
+                    true
+                }
+                keyCode == KeyEvent.KEYCODE_TAB -> {
+                    insertIndentOrUnindent(event.isShiftPressed)
+                    true
+                }
+                else -> false
+            }
         }
     }
 
@@ -236,12 +277,21 @@ class CodeEditor(context: Context) : EditText(context) {
             .findAll(source)
             .map { it.value }
             .toList()
-        val suggestions = (documentWords + cppCompletions)
+        val isRaylibDocument = source.contains("raylib.h") ||
+            source.contains("raylib::") || source.contains("InitWindow(")
+        val libraryWords = if (isRaylibDocument) cppCompletions + raylibCompletions else cppCompletions
+        val suggestions = (documentWords + libraryWords)
             .asSequence()
-            .filter { it.startsWith(prefix) && it != prefix }
+            .filter { it.startsWith(prefix, ignoreCase = true) && !it.equals(prefix, ignoreCase = true) }
             .distinct()
-            .sortedWith(compareBy<String>({ it.length }, { it }))
-            .take(5)
+            .sortedWith(
+                compareBy<String>(
+                    { if (isRaylibDocument && it in raylibCompletions) 0 else 1 },
+                    { it.length },
+                    { it.lowercase() }
+                )
+            )
+            .take(8)
             .toList()
 
         if (suggestions.isEmpty()) {
@@ -249,6 +299,31 @@ class CodeEditor(context: Context) : EditText(context) {
             return
         }
         showCompletionPopup(suggestions, cursor - prefix.length, cursor)
+    }
+
+    private fun moveCompletionSelection(delta: Int) {
+        if (completionRows.isEmpty()) return
+        completionIndex = (completionIndex + delta).coerceIn(0, completionRows.lastIndex)
+        refreshCompletionSelection()
+    }
+
+    private fun refreshCompletionSelection() {
+        completionRows.forEachIndexed { index, row ->
+            row.setBackgroundColor(
+                if (index == completionIndex) Color.rgb(54, 86, 125) else Color.TRANSPARENT
+            )
+        }
+    }
+
+    private fun acceptCompletion() {
+        if (completionRows.isEmpty()) {
+            hideCompletionPopup()
+            return
+        }
+        val suggestion = completionRows.getOrNull(completionIndex)?.text?.toString() ?: return
+        text.replace(completionReplaceStart, completionReplaceEnd, suggestion)
+        setSelection((completionReplaceStart + suggestion.length).coerceAtMost(text.length))
+        hideCompletionPopup()
     }
 
     private fun showCompletionPopup(suggestions: List<String>, replaceStart: Int, cursor: Int) {
@@ -261,7 +336,11 @@ class CodeEditor(context: Context) : EditText(context) {
         val foregroundColor = if (vimCompletionTheme) Color.rgb(220, 220, 220) else Color.rgb(221, 229, 240)
         val borderColor = if (vimCompletionTheme) Color.rgb(90, 90, 90) else Color.rgb(55, 75, 100)
 
-        suggestions.forEach { suggestion ->
+        completionReplaceStart = replaceStart
+        completionReplaceEnd = cursor
+        completionIndex = completionIndex.coerceIn(0, suggestions.lastIndex)
+        completionRows.clear()
+        suggestions.forEachIndexed { index, suggestion ->
             val row = TextView(context).apply {
                 text = suggestion
                 textSize = 12f
@@ -271,15 +350,14 @@ class CodeEditor(context: Context) : EditText(context) {
                 setPadding(dp(10), 0, dp(8), 0)
                 minHeight = dp(31)
                 setOnClickListener {
-                    this@CodeEditor.text.replace(replaceStart, cursor, suggestion)
-                    this@CodeEditor.setSelection(
-                        (replaceStart + suggestion.length).coerceAtMost(this@CodeEditor.text.length)
-                    )
-                    hideCompletionPopup()
+                    completionIndex = index
+                    acceptCompletion()
                 }
             }
+            completionRows.add(row)
             content.addView(row, LinearLayout.LayoutParams(-1, dp(31)))
         }
+        refreshCompletionSelection()
 
         val popup = completionPopup ?: PopupWindow(
             content,
@@ -344,6 +422,7 @@ class CodeEditor(context: Context) : EditText(context) {
         hideCompletionPopup()
         completionPopup = null
         completionContent = null
+        completionRows.clear()
         super.onDetachedFromWindow()
     }
 
