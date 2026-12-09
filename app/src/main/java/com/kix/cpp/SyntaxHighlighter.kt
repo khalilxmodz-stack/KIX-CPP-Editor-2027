@@ -43,12 +43,13 @@ class SyntaxHighlighter {
                 colors[1]
             ),
             Rule(
-                Pattern.compile("\\b(size_t|ptrdiff_t|string|string_view|vector|array|map|set|pair|tuple|unique_ptr|shared_ptr|weak_ptr|optional|variant|span|istream|ostream|ifstream|ofstream|stringstream|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|int64_t)\\b"),
+                Pattern.compile("\\b(size_t|ptrdiff_t|string|string_view|vector|array|map|set|pair|tuple|unique_ptr|shared_ptr|weak_ptr|optional|variant|span|istream|ostream|ifstream|ofstream|stringstream|uint8_t|uint16_t|uint32_t|uint64_t|int8_t|int16_t|int32_t|int64_t|Vector2|Vector3|Vector4|Quaternion|Matrix|Color|Rectangle|Camera2D|Camera3D|Camera|Texture2D|TextureCubemap|Image|Font|Mesh|Model|Material|Shader|RenderTexture2D|Sound|Music|Wave)\\b"),
                 colors[2]
             ),
             Rule(Pattern.compile("\\b(std|cout|cin|cerr|clog|endl|printf|scanf|malloc|calloc|realloc|free|strlen|memcpy|memset)\\b"), colors[3]),
             Rule(Pattern.compile("\\b[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?[fFuUlL]*\\b"), colors[4]),
             Rule(Pattern.compile("\\b(NULL|EOF|__LINE__|__FILE__)\\b"), colors[5]),
+            Rule(Pattern.compile("\\b[A-Z][A-Z0-9_]{2,}\\b"), colors[5]),
             Rule(Pattern.compile("//[^\\n]*|/\\*[\\s\\S]*?\\*/"), colors[6]),
             Rule(Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'"), colors[7]),
             Rule(Pattern.compile("#\\s*[a-zA-Z_][a-zA-Z_0-9]*[^\\n]*"), colors[8])
